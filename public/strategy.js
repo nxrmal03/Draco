@@ -10,7 +10,7 @@
   const DEFAULTS = {
     enabled: false,
     instrument: 'HDFCBANK',
-    length: 200,          // Donchian length (candles of the selected timeframe)
+    length: 100,          // Donchian length (candles of the selected timeframe)
     fibRatio: 0.786,      // entry Fibonacci level (Basis = 0, Lower = 1)
     rr: 3,                // reward : risk
     slMethod: 'signalLow', // signalLow | donchianLower | fixedPct | atr

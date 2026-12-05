@@ -6,7 +6,7 @@
 const DCFib = (() => {
   const DEFAULTS = {
     dcOn: true,
-    length: 200,
+    length: 100,
     fibOn: true,
     labels: true,
     shade: true,
