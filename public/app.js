@@ -233,8 +233,6 @@ chart.subscribeCrosshairMove(param => {
   } else {
     rows.push(`<tr><td colspan="5" class="muted">Basket: no aligned candle at this time</td></tr>`);
   }
-  const dcp = window.__dc && window.__dc.byT.get(t);
-  if (dcp) rows.push(`<tr><td><span style="color:${DC_COLOR}">▬</span> DC ${state.dc.len} · ${esc(window.__dc.label)}</td><td class="num" colspan="4">U ${dcp.upper.toFixed(2)} · M ${dcp.middle.toFixed(2)} · L ${dcp.lower.toFixed(2)}</td></tr>`);
   for (const st of (state.type === 'candle' ? STOCKS.filter(s => s.sym === state.focus) : [])) {
     const p = (c.rebased[st.sym] || []).find(x => x.t === t);
     const w = c.w[st.sym];
