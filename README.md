@@ -36,3 +36,13 @@ See `public/calc.js` (tested in `test/calc.test.js`, run with `npm test`) and th
 - Alignment: the basket uses only timestamps where every selected stock has a candle. Skipped timestamps are counted in the footer, never filled with a zero return.
 
 Weights are a frozen **16 Nov 2026 snapshot**. You can edit them in the UI; edits are saved in localStorage. Not investment advice.
+
+## Strategy backtest: Donchian Fib 0.786 – Bullish Crossover
+Simulation only. It never sends orders to Zerodha. Open **⚑ Strategy**, tick *Enable strategy*, and pick an instrument. To test the full history, load a long range (e.g. **Max**).
+
+- **Engine:** `public/strategy.js`. It is pure and tested in `test/strategy.test.js`, and reuses `Calc.donchianSeries` / `Calc.fibLevels`.
+- **Entry:** `prev_close <= prev_fib && close > fib`, using closed candles only. The entry price is the signal close plus slippage. Only one position at a time, long only.
+- **Stop-loss:** signal-candle low (default), Donchian lower band, fixed %, or ATR (Wilder). The stop is frozen at entry, and trades with zero or negative risk are skipped. Target = entry + R:R × risk.
+- **Exits:** checked from the candle after entry. If the open gaps through the stop or target, the fill is at the open. If one candle touches both, the stop is assumed to fill first.
+- **Sizing and costs:** quantity = ⌊equity × risk% / risk⌋, capped by cash. Brokerage and slippage are charged on both entry and exit. A position still open at the end of the window is marked to market and not counted as a trade.
+- **Not implemented:** trailing stop-loss and live order execution.

@@ -72,6 +72,38 @@
       <p class="fine">Lookback counts candles of the selected timeframe (200 on 1D = 200 sessions; on 1W = 200 weeks).</p>
     </div>
   </div>
+  <div class="ind-wrap">
+    <button class="btn" id="stToggle" aria-haspopup="true" aria-controls="stPanel">⚑ Strategy</button>
+    <div id="stPanel" class="ind-panel st-panel" hidden role="dialog" aria-label="Strategy settings">
+      <h3>Donchian Fib 0.786 – Bullish Crossover</h3>
+      <p class="fine">Backtest simulation only. No orders are sent to Zerodha.</p>
+      <label class="row"><input type="checkbox" data-k="enabled"> Enable strategy</label>
+      <label class="row">Instrument <select id="stInstrument" data-k="instrument"></select></label>
+      <label class="row">Timeframe <select id="stTf"><option value="5minute">5m</option><option value="15minute">15m</option><option value="60minute">1H</option><option value="day">1D</option><option value="week">1W</option></select></label>
+      <div class="grid2">
+        <label>Donchian length <input type="number" data-k="length" min="2" max="2000" step="1"></label>
+        <label>Entry Fib level <input type="number" data-k="fibRatio" min="0" max="1" step="0.001"></label>
+        <label>Risk : reward 1 : <input type="number" data-k="rr" min="0.1" max="20" step="0.1"></label>
+        <label>Stop-loss <select data-k="slMethod">
+          <option value="signalLow">Signal candle low</option><option value="donchianLower">Donchian lower band</option>
+          <option value="fixedPct">Fixed %</option><option value="atr">ATR-based</option></select></label>
+      </div>
+      <label class="row" id="stSlPctRow">Stop % below entry <input type="number" data-k="slPct" min="0.1" max="50" step="0.1"></label>
+      <div class="row" id="stAtrRow"><label>ATR length <input type="number" data-k="atrLen" min="1" max="200" step="1"></label>
+        <label>× <input type="number" data-k="atrMult" min="0.1" max="20" step="0.1"></label></div>
+      <hr>
+      <div class="grid2">
+        <label>Initial capital ₹ <input type="number" data-k="capital" min="1000" step="1000"></label>
+        <label>Risk per trade % <input type="number" data-k="riskPct" min="0.01" max="100" step="0.1"></label>
+        <label>Brokerage % / side <input type="number" data-k="brokeragePct" min="0" max="5" step="0.01"></label>
+        <label>Slippage % / side <input type="number" data-k="slippagePct" min="0" max="5" step="0.01"></label>
+        <label>Backtest from <input type="date" data-k="from"></label>
+        <label>Backtest to <input type="date" data-k="to"></label>
+      </div>
+      <p class="fine">Empty dates = all loaded data. To test more history, load a longer range (e.g. Max) on the chart. Candles before “from” are used only to warm up the Donchian.</p>
+      <button class="btn" id="stReset">Restore defaults</button>
+    </div>
+  </div>
 </section>
 
 <main class="layout">
@@ -79,6 +111,7 @@
     <div class="legend" id="legend"></div>
     <div id="chart" class="chart"></div>
     <div id="chartState" class="chart-state"></div>
+    <div id="tradeTip" class="tooltip trade-tip" hidden></div>
     <div id="levelChips" class="level-chips" role="group" aria-label="Indicator levels shown"></div>
     <div id="indReadout" class="ind-readout"></div>
     <div class="chart-foot">
@@ -111,6 +144,29 @@
   </aside>
 </main>
 
+<section id="btDash" class="bt-dash" hidden>
+  <div class="bt-head">
+    <h2>Backtest · Donchian Fib 0.786 – Bullish Crossover</h2>
+    <button class="btn" id="btCsv">Export trades CSV</button>
+  </div>
+  <p id="btMeta" class="fine"></p>
+  <div id="btCards" class="bt-cards"></div>
+  <div class="bt-grid">
+    <div class="bt-box"><h3>Equity curve</h3><div id="btEquity" class="bt-chart"></div></div>
+    <div class="bt-box"><h3>Drawdown %</h3><div id="btDrawdown" class="bt-chart"></div></div>
+    <div class="bt-box wide"><h3>Monthly returns %</h3><div id="btMonthly" class="table-wrap"></div></div>
+    <div class="bt-box"><h3>Annual returns</h3><div id="btAnnual"></div></div>
+    <div class="bt-box"><h3>Trade distribution (R-multiples)</h3><div id="btDist"></div></div>
+  </div>
+  <div class="bt-box"><h3>Trade history</h3>
+    <div class="table-wrap bt-trades-wrap"><table id="btTrades" class="bt-trades"><thead><tr>
+      <th>ID</th><th>Entry date</th><th class="num">Entry</th><th class="num">Fib @ entry</th><th class="num">Stop</th><th class="num">Target</th>
+      <th>Exit date</th><th class="num">Exit</th><th class="num">Held</th><th class="num">Qty</th><th class="num">Net P&amp;L</th><th class="num">Return</th><th>Exit reason</th>
+    </tr></thead><tbody></tbody></table></div>
+  </div>
+  <p class="fine">Simulated on historical candles; past results don’t predict future returns. Entries use only closed candles (close crosses above the dynamic Fib level). Exits start the candle after entry; if stop and target are both touched in one candle, the stop is assumed first; gaps fill at the open. Not investment advice.</p>
+</section>
+
 <details class="method" open>
   <summary>Methodology</summary>
   <div class="method-grid">
@@ -130,5 +186,7 @@
 <script src="/calc.js"></script>
 <script src="/indicators.js"></script>
 <script src="/app.js"></script>
+<script src="/strategy.js"></script>
+<script src="/backtest.js"></script>
 </body>
 </html>
