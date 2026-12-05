@@ -197,7 +197,20 @@
     return out;
   }
 
+  /** EMA of a numeric array like TradingView ta.ema (alpha = 2/(n+1)), seeded with the SMA of the first n values; null before. */
+  function ema(values, n) {
+    const out = new Array(values.length).fill(null);
+    const a = 2 / (n + 1);
+    let sum = 0, prev = null;
+    for (let i = 0; i < values.length; i++) {
+      const v = values[i];
+      if (i < n) { sum += v; if (i === n - 1) { prev = sum / n; out[i] = prev; } }
+      else { prev = a * v + (1 - a) * prev; out[i] = prev; }
+    }
+    return out;
+  }
+
   function zeros(symbols) { const o = {}; for (const s of symbols) o[s] = 0; return o; }
 
-  return { align, rebase, normalize, chainIndex, donchian, donchianSeries, fibLevels, resampleWeekly, pearson, rollingCorrelation, directionalAgreement, returns };
+  return { align, rebase, normalize, chainIndex, donchian, donchianSeries, fibLevels, resampleWeekly, pearson, rollingCorrelation, directionalAgreement, returns, ema };
 });

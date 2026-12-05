@@ -18,7 +18,9 @@ const state = {
   weights: load('weights', { ...SNAPSHOT }),
   data: null, quotes: {}, connected: false,
   ind: loadInd(),
+  ema: load('ema', { on: true, len: 20 }),
 };
+const EMA_COLOR = '#ffd166';
 
 function loadInd() {
   const d = DCFib.clone(DCFib.DEFAULTS);
@@ -119,6 +121,7 @@ function render() {
     }
   }
   if (typeof NB !== 'undefined') NB.addOverlay(c);
+  addEma(c);
   if (hostSeries) ind.attach(hostSeries);
   drawIndicators(c);
   chart.timeScale().fitContent();
@@ -156,6 +159,20 @@ function renderIndReadout(latest, src) {
     latest.fibs.map(x => ` · <span style="color:${x.color}">${x.ratio} ${f(x.value)}</span>`).join('');
 }
 
+// EMA overlay on the series being drawn: the basket line / basket candles, or the selected stock's candles.
+// Calculated over the full loaded period from closes (past data only); null until N candles exist.
+function addEma(c) {
+  if (!state.ema.on || !hostSeries) return;
+  const pts = state.type === 'candle' && state.focus !== 'BASKET'
+    ? (c.rebased[state.focus] || []).map(p => ({ t: p.t, v: p.value }))
+    : c.index.map(p => ({ t: p.t, v: p.value }));
+  if (!pts.length) return;
+  const e = Calc.ema(pts.map(p => p.v), state.ema.len);
+  const s = chart.addLineSeries({ color: EMA_COLOR, lineWidth: 2, priceLineVisible: false, lastValueVisible: true, title: `EMA ${state.ema.len}`, crosshairMarkerVisible: false });
+  s.setData(pts.map((p, i) => (e[i] == null ? { time: ist(p.t) } : { time: ist(p.t), value: e[i] })));
+  seriesRefs.EMA = s;
+}
+
 function candleOpts() {
   return { upColor: '#22c38e', downColor: '#f0505a', borderVisible: false, wickUpColor: '#22c38e', wickDownColor: '#f0505a', priceLineVisible: false };
 }
@@ -174,6 +191,7 @@ function renderLegend() {
   const items = [
     `<label class="on"><span class="sw" style="background:${BASKET_COLOR};height:4px"></span>${state.view === 'basket' ? `Basket (${members} stock${members === 1 ? '' : 's'})` : 'Partial Nifty contrib.'}</label>`,
     `<label class="${nOn ? 'on' : ''}" title="Actual NIFTY 50 index, rebased to 100 like the basket"><input type="checkbox" data-sym="NIFTY" ${nOn ? 'checked' : ''}><span class="sw dashed"></span>NIFTY 50</label>`,
+    `<label class="${state.ema.on ? 'on' : ''}" title="Exponential moving average of the basket (or of the selected stock in candle view)"><input type="checkbox" id="emaOn" ${state.ema.on ? 'checked' : ''}><span class="sw" style="background:${EMA_COLOR}"></span>EMA</label><input type="number" id="emaLen" class="ema-len" min="2" max="1000" step="1" value="${state.ema.len}" aria-label="EMA length">`,
     '<span class="legend-sep">Basket includes:</span>',
   ];
   for (const s of STOCKS) {
@@ -381,6 +399,12 @@ syncIndPanel();
 $('#applyRange').addEventListener('click', () => { document.querySelectorAll('[data-range]').forEach(x => x.classList.remove('active')); loadData(); });
 
 document.addEventListener('change', e => {
+  if (e.target.id === 'emaOn') { state.ema.on = e.target.checked; save('ema', state.ema); render(); return; }
+  if (e.target.id === 'emaLen') {
+    const n = Math.round(Number(e.target.value));
+    if (Number.isFinite(n) && n >= 2 && n <= 1000) { state.ema.len = n; save('ema', state.ema); render(); } else e.target.value = state.ema.len;
+    return;
+  }
   const sym = e.target.dataset?.sym;
   if (sym) { state.on[sym] = e.target.checked; save('on', state.on); render(); }
   const ws = e.target.dataset?.w;

@@ -125,3 +125,9 @@ test('directionalAgreement and returns', () => {
   assert.equal(C.directionalAgreement([0.1, -0.2, 0.3, 0], [0.2, 0.1, 0.1, 0]), 0.75);
   assert.deepEqual(C.returns([100, 110, 99]).map(v => +v.toFixed(6)), [0.1, -0.1]);
 });
+
+test('Calc.ema seeds with SMA and follows TradingView recursion', () => {
+  const e = C.ema([10, 11, 12, 13], 2);
+  assert.equal(e[0], null); assert.equal(e[1], 10.5);
+  assert.ok(Math.abs(e[2] - ((2 / 3) * 12 + (1 / 3) * 10.5)) < 1e-12);
+});

@@ -43,17 +43,8 @@
   }
 
   /** EMA like TradingView ta.ema (alpha = 2/(n+1)), seeded with the SMA of the first n closes; null before. */
-  function ema(candles, n) {
-    const out = new Array(candles.length).fill(null);
-    const a = 2 / (n + 1);
-    let sum = 0, prev = null;
-    for (let i = 0; i < candles.length; i++) {
-      const c = candles[i].c;
-      if (i < n) { sum += c; if (i === n - 1) { prev = sum / n; out[i] = prev; } }
-      else { prev = a * c + (1 - a) * prev; out[i] = prev; }
-    }
-    return out;
-  }
+  /** EMA of closes (shared implementation in calc.js). */
+  function ema(candles, n) { return Calc.ema(candles.map(k => k.c), n); }
 
   const istDay = t => new Date((t + 19800) * 1000).toISOString().slice(0, 10);
 

@@ -156,3 +156,4 @@ table#wtable { width: 100%; border-collapse: collapse; }
 .rot-tables > .fine { grid-column: 1 / -1; }
 .rot-tbl h3 { margin-bottom: 6px; }
 #rotCharts[hidden] { display: none; }
+.legend input.ema-len { display: inline-block; width: 52px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; font: inherit; margin-left: -4px; }
