@@ -88,3 +88,6 @@ table#wtable { width: 100%; border-collapse: collapse; }
 .legend-mini i { display: inline-block; width: 10px; height: 3px; margin-right: 4px; vertical-align: middle; }
 .ind-readout { padding: 0 12px 4px; font-size: 12px; font-variant-numeric: tabular-nums; min-height: 0; }
 @media (max-width: 640px) { .ind-panel { position: fixed; left: 12px; right: 12px; top: auto; bottom: 12px; width: auto; } }
+.ind-wrap { display: flex; align-items: center; gap: 6px; }
+.len-inline { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
+.len-inline input { width: 64px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 5px 6px; font: inherit; }

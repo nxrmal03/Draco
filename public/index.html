@@ -52,6 +52,9 @@
     <select id="focusSel" aria-label="Candle series" hidden></select>
   </div>
   <div class="ind-wrap">
+    <label class="len-inline" title="Donchian lookback length (candles)">DC length
+      <input type="number" id="indLenTop" min="1" max="2000" step="1" inputmode="numeric" aria-label="Donchian length">
+    </label>
     <button class="btn" id="indToggle" aria-haspopup="true" aria-controls="indPanel">ƒ Indicators</button>
     <div id="indPanel" class="ind-panel" hidden role="dialog" aria-label="Indicator settings">
       <h3>Donchian Channel + Fibonacci</h3>

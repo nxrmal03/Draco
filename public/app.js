@@ -318,7 +318,8 @@ $('#focusSel').addEventListener('change', e => { state.focus = e.target.value; r
 // ---------- indicator settings panel ----------
 function syncIndPanel() {
   const c = state.ind;
-  $('#indDc').checked = c.dcOn; $('#indLen').value = c.length; $('#indFib').checked = c.fibOn;
+  $('#indDc').checked = c.dcOn;
+  for (const id of ['#indLen', '#indLenTop']) if (document.activeElement !== $(id)) $(id).value = c.length; $('#indFib').checked = c.fibOn;
   $('#indLabels').checked = c.labels; $('#indShade').checked = c.shade;
   $('#indFibs').innerHTML = c.fibs.map((f, i) => `<label class="fibrow"><input type="checkbox" data-fib-on="${i}" ${f.on ? 'checked' : ''}>
     <span class="sw" style="background:${f.color}"></span>
@@ -331,7 +332,6 @@ document.addEventListener('click', e => { if (!$('#indPanel').hidden && !e.targe
 $('#indPanel').addEventListener('change', e => {
   const t = e.target, c = state.ind;
   if (t.id === 'indDc') c.dcOn = t.checked;
-  else if (t.id === 'indLen') { const n = Math.round(Number(t.value)); c.length = Number.isFinite(n) ? Math.min(2000, Math.max(1, n)) : 200; }
   else if (t.id === 'indFib') c.fibOn = t.checked;
   else if (t.id === 'indLabels') c.labels = t.checked;
   else if (t.id === 'indShade') c.shade = t.checked;
@@ -341,6 +341,18 @@ $('#indPanel').addEventListener('change', e => {
   e.stopPropagation();
   applyInd();
 });
+// Length: update live while typing (debounced), from either the toolbar or the panel input.
+let lenTimer = null;
+function setLength(raw, commit) {
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n) || n < 1 || n > 2000) { if (commit) syncIndPanel(); return; }
+  clearTimeout(lenTimer);
+  lenTimer = setTimeout(() => { state.ind.length = n; if (!state.ind.dcOn) state.ind.dcOn = true; applyInd(); }, commit ? 0 : 250);
+}
+for (const id of ['#indLen', '#indLenTop']) {
+  $(id).addEventListener('input', e => setLength(e.target.value, false));
+  $(id).addEventListener('change', e => { e.stopPropagation(); setLength(e.target.value, true); });
+}
 $('#indReset').addEventListener('click', () => { state.ind = DCFib.clone(DCFib.DEFAULTS); applyInd(); });
 syncIndPanel();
 $('#applyRange').addEventListener('click', () => { document.querySelectorAll('[data-range]').forEach(x => x.classList.remove('active')); loadData(); });
