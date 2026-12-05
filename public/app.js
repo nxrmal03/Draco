@@ -35,6 +35,7 @@ function loadInd() {
     const v = JSON.parse(localStorage.getItem('nb.ind'));
     if (!v || typeof v !== 'object') return d;
     const out = { ...d, ...v };
+    out.show = { ...d.show, ...(v.show || {}) };
     out.fibs = d.fibs.map((f, i) => ({ ...f, ...((Array.isArray(v.fibs) && v.fibs[i]) || {}), color: f.color }));
     return out;
   } catch { return d; }
@@ -325,6 +326,20 @@ function syncIndPanel() {
     <span class="sw" style="background:${f.color}"></span>
     <input type="number" step="0.001" min="0" max="1" data-fib-ratio="${i}" value="${f.ratio}" aria-label="Fibonacci ratio ${i + 1}"></label>`).join('');
   $('#indToggle').classList.toggle('active', c.dcOn);
+  renderLevelChips();
+}
+// One-click toggle buttons for each indicator level, shown under the chart.
+function renderLevelChips() {
+  const c = state.ind, el = $('#levelChips');
+  if (!c.dcOn) { el.innerHTML = ''; return; }
+  const chip = (attr, label, color, on, disabled) =>
+    `<button type="button" class="chip ${on ? 'on' : ''}" ${attr} aria-pressed="${on}" ${disabled ? 'disabled' : ''}><i style="background:${color}"></i>${label}</button>`;
+  el.innerHTML = '<span class="muted">Show:</span>' +
+    chip('data-level="upper"', 'Upper', DCFib.COLORS.upper, c.show.upper) +
+    chip('data-level="basis"', 'Basis', DCFib.COLORS.basis, c.show.basis) +
+    chip('data-level="lower"', 'Lower', DCFib.COLORS.lower, c.show.lower) +
+    c.fibs.map((f, i) => chip(`data-fib-chip="${i}"`, String(f.ratio), f.color, c.fibOn && f.on, !c.fibOn)).join('') +
+    chip('data-level="all"', 'All', '#7d879a', false) + chip('data-level="none"', 'None', '#7d879a', false);
 }
 function applyInd() { save('ind', state.ind); syncIndPanel(); drawIndicators(); }
 $('#indToggle').addEventListener('click', e => { e.stopPropagation(); $('#indPanel').hidden = !$('#indPanel').hidden; });
@@ -353,6 +368,16 @@ for (const id of ['#indLen', '#indLenTop']) {
   $(id).addEventListener('input', e => setLength(e.target.value, false));
   $(id).addEventListener('change', e => { e.stopPropagation(); setLength(e.target.value, true); });
 }
+$('#levelChips').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const c = state.ind, lv = b.dataset.level;
+  if (lv === 'all' || lv === 'none') {
+    const v = lv === 'all';
+    c.show = { upper: v, basis: v, lower: v }; c.fibs.forEach(f => (f.on = v)); if (v) c.fibOn = true;
+  } else if (lv) c.show[lv] = !c.show[lv];
+  else if (b.dataset.fibChip != null) c.fibs[b.dataset.fibChip].on = !c.fibs[b.dataset.fibChip].on;
+  applyInd();
+});
 $('#indReset').addEventListener('click', () => { state.ind = DCFib.clone(DCFib.DEFAULTS); applyInd(); });
 syncIndPanel();
 $('#applyRange').addEventListener('click', () => { document.querySelectorAll('[data-range]').forEach(x => x.classList.remove('active')); loadData(); });

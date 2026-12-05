@@ -91,3 +91,10 @@ table#wtable { width: 100%; border-collapse: collapse; }
 .ind-wrap { display: flex; align-items: center; gap: 6px; }
 .len-inline { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
 .len-inline input { width: 64px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 5px 6px; font: inherit; }
+.level-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 2px 12px 6px; font-size: 12px; }
+.level-chips:empty { display: none; }
+.chip { display: inline-flex; align-items: center; gap: 5px; background: var(--panel2); color: var(--muted); border: 1px solid var(--line); border-radius: 12px; padding: 3px 9px; font: inherit; cursor: pointer; }
+.chip i { width: 10px; height: 3px; border-radius: 2px; opacity: .45; }
+.chip.on { color: var(--text); border-color: #3a465e; }
+.chip.on i { opacity: 1; }
+.chip:disabled { opacity: .4; cursor: not-allowed; }

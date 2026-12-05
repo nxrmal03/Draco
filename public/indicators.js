@@ -10,6 +10,7 @@ const DCFib = (() => {
     fibOn: true,
     labels: true,
     shade: true,
+    show: { upper: true, basis: true, lower: true },
     fibs: [
       { ratio: 0.236, on: true, color: '#9aa3b2' },
       { ratio: 0.382, on: true, color: '#26a69a' },
@@ -94,9 +95,8 @@ const DCFib = (() => {
       const ws = t => ({ time: t });
       const toLine = key => dc.map((p, i) => (p[key] == null ? ws(points[i].time) : { time: points[i].time, value: p[key] }));
 
-      line('upper', COLORS.upper).setData(toLine('upper'));
-      line('basis', COLORS.basis).setData(toLine('basis'));
-      line('lower', COLORS.lower).setData(toLine('lower'));
+      const show = cfg.show || DEFAULTS.show;
+      for (const key of ['upper', 'basis', 'lower']) if (show[key]) line(key, COLORS[key]).setData(toLine(key));
 
       const activeFibs = cfg.fibOn ? cfg.fibs.filter(f => f.on && Number.isFinite(f.ratio)) : [];
       const ratios = activeFibs.map(f => f.ratio);
