@@ -235,8 +235,7 @@ chart.subscribeCrosshairMove(param => {
   }
   const dcp = window.__dc && window.__dc.byT.get(t);
   if (dcp) rows.push(`<tr><td><span style="color:${DC_COLOR}">▬</span> DC ${state.dc.len} · ${esc(window.__dc.label)}</td><td class="num" colspan="4">U ${dcp.upper.toFixed(2)} · M ${dcp.middle.toFixed(2)} · L ${dcp.lower.toFixed(2)}</td></tr>`);
-  for (const st of STOCKS) {
-    if (!state.on[st.sym]) continue;
+  for (const st of (state.type === 'candle' ? STOCKS.filter(s => s.sym === state.focus) : [])) {
     const p = (c.rebased[st.sym] || []).find(x => x.t === t);
     const w = c.w[st.sym];
     const contrib = b && b.contrib[st.sym] != null ? b.contrib[st.sym] : null;
@@ -246,7 +245,7 @@ chart.subscribeCrosshairMove(param => {
       <td class="num">${w != null ? (w * 100).toFixed(2) + '%' : '—'}</td>
       <td class="num ${cls(contrib)}">${contrib == null ? '—' : pct(contrib, 3)}</td></tr>`);
   }
-  tip.innerHTML = `<table>${rows.join('')}</table><div class="h" style="margin-top:4px">Contrib = weight × period return at this candle</div>`;
+  tip.innerHTML = `<table>${rows.join('')}</table>`;
   tip.hidden = false;
   const box = $('#chart').getBoundingClientRect();
   const w = tip.offsetWidth;
