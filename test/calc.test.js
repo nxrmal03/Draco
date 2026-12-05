@@ -51,3 +51,52 @@ test('donchian channel uses rolling high/low', () => {
   ]);
   assert.deepEqual(C.donchian(pts, 5), []);
 });
+
+// Reference implementation of TradingView's formulas (brute force) for validation.
+function tvReference(pts, n) {
+  return pts.map((_, i) => {
+    if (i < n - 1) return { upper: null, lower: null, basis: null };
+    let hi = -Infinity, lo = Infinity;
+    for (let j = i - n + 1; j <= i; j++) { hi = Math.max(hi, pts[j].h); lo = Math.min(lo, pts[j].l); }
+    return { upper: hi, lower: lo, basis: (hi + lo) / 2 };
+  });
+}
+
+test('donchianSeries matches TradingView highest/lowest on 6,500 candles', () => {
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let p = 100; const pts = [];
+  for (let i = 0; i < 6500; i++) { p *= 1 + (rnd() - 0.5) * 0.04; const h = p * (1 + rnd() * 0.02), l = p * (1 - rnd() * 0.02); pts.push({ t: i, h, l }); }
+  for (const n of [1, 20, 200]) {
+    const got = C.donchianSeries(pts, n), ref = tvReference(pts, n);
+    assert.equal(got.length, pts.length);
+    for (let i = 0; i < pts.length; i++) {
+      assert.equal(got[i].upper, ref[i].upper); assert.equal(got[i].lower, ref[i].lower); assert.equal(got[i].basis, ref[i].basis);
+    }
+  }
+});
+
+test('donchianSeries returns null until lookback and has no look-ahead', () => {
+  const pts = [{ t: 1, h: 5, l: 4 }, { t: 2, h: 6, l: 3 }, { t: 3, h: 99, l: 1 }];
+  const dc = C.donchianSeries(pts, 2);
+  assert.equal(dc[0].upper, null);
+  assert.deepEqual(dc[1], { t: 2, upper: 6, lower: 3, basis: 4.5 }); // not influenced by t=3
+});
+
+test('fibLevels span basis (0) to lower (1) only', () => {
+  const lv = C.fibLevels(80, 60, [0, 0.236, 0.5, 0.618, 1]);
+  assert.deepEqual(lv.map(x => +x.toFixed(6)), [80, 75.28, 70, 67.64, 60]);
+  assert.deepEqual(C.fibLevels(null, 60, [0.5]), [null]);
+});
+
+test('resampleWeekly aggregates OHLCV per IST week', () => {
+  const day = (y, m, d) => Date.UTC(y, m - 1, d) / 1000 - 19800; // 00:00 IST
+  const w = C.resampleWeekly([
+    { t: day(2026, 11, 30), o: 10, h: 12, l: 9, c: 11, v: 1 },  // Mon
+    { t: day(2026, 12, 4), o: 11, h: 15, l: 10, c: 14, v: 2 },  // Fri
+    { t: day(2026, 12, 7), o: 14, h: 14, l: 8, c: 9, v: 3 },    // next Mon
+  ]);
+  assert.deepEqual(w, [
+    { t: day(2026, 11, 30), o: 10, h: 15, l: 9, c: 14, v: 3 },
+    { t: day(2026, 12, 7), o: 14, h: 14, l: 8, c: 9, v: 3 },
+  ]);
+});

@@ -74,3 +74,17 @@ table#wtable { width: 100%; border-collapse: collapse; }
   .toolbar { gap: 6px; } .group { overflow-x: auto; max-width: 100%; }
   .tooltip { min-width: 0; left: 8px !important; right: 8px; top: auto !important; bottom: 36px; }
 }
+.ind-wrap { position: relative; }
+#indToggle.active { border-color: var(--accent); color: #fff; }
+.ind-panel { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; width: 290px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.5); display: flex; flex-direction: column; gap: 8px; }
+.ind-panel[hidden] { display: none; }
+.ind-panel .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ind-panel input[type=number] { width: 72px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; font: inherit; }
+.ind-panel hr { border: 0; border-top: 1px solid var(--line); width: 100%; margin: 2px 0; }
+.fibs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.fibrow { display: flex; align-items: center; gap: 5px; }
+.fibrow .sw { width: 10px; height: 3px; border-radius: 2px; }
+.legend-mini { display: flex; gap: 10px; color: var(--muted); font-size: 11px; }
+.legend-mini i { display: inline-block; width: 10px; height: 3px; margin-right: 4px; vertical-align: middle; }
+.ind-readout { padding: 0 12px 4px; font-size: 12px; font-variant-numeric: tabular-nums; min-height: 0; }
+@media (max-width: 640px) { .ind-panel { position: fixed; left: 12px; right: 12px; top: auto; bottom: 12px; width: auto; } }

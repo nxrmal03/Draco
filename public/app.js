@@ -17,7 +17,8 @@ const STOCKS = [
 ];
 const SNAPSHOT = Object.fromEntries(STOCKS.map(s => [s.sym, s.w]));
 const BASKET_COLOR = '#ffffff';
-const MAX_DAYS = { '5minute': 100, '15minute': 200, '60minute': 400, day: 2000 * 3 }; // server chunks; UI soft caps intraday
+// Calendar-day caps per interval. Daily/weekly allow ~25 years (> 6,000 daily candles); the server chunks requests.
+const MAX_DAYS = { '5minute': 100, '15minute': 200, '60minute': 400, day: 9200, week: 9200 };
 
 const $ = s => document.querySelector(s);
 const state = {
@@ -25,10 +26,19 @@ const state = {
   on: load('on', Object.fromEntries(STOCKS.map(s => [s.sym, true]))),
   weights: load('weights', { ...SNAPSHOT }),
   data: null, quotes: {}, connected: false,
-  dc: load('dc', { on: false, len: 20 }),
+  ind: loadInd(),
 };
-const DC_COLOR = '#2fb5c9';
 
+function loadInd() {
+  const d = DCFib.clone(DCFib.DEFAULTS);
+  try {
+    const v = JSON.parse(localStorage.getItem('nb.ind'));
+    if (!v || typeof v !== 'object') return d;
+    const out = { ...d, ...v };
+    out.fibs = d.fibs.map((f, i) => ({ ...f, ...((Array.isArray(v.fibs) && v.fibs[i]) || {}), color: f.color }));
+    return out;
+  } catch { return d; }
+}
 function load(k, d) { try { const v = JSON.parse(localStorage.getItem('nb.' + k)); return v && typeof v === 'object' ? { ...d, ...v } : d; } catch { return d; } }
 function save(k, v) { try { localStorage.setItem('nb.' + k, JSON.stringify(v)); } catch { /* ignore */ } }
 const pct = (x, d = 2) => (x >= 0 ? '+' : '') + (x * 100).toFixed(d) + '%';
@@ -47,17 +57,20 @@ const chart = LightweightCharts.createChart($('#chart'), {
 });
 let seriesRefs = {}; // key -> series
 let volumeSeries = null;
+const ind = DCFib.create(chart);
+let hostSeries = null; // series the Donchian/Fib overlay is drawn on
 
 function fmtTime(t) {
   const d = new Date((t + 19800) * 1000); // display in IST
   const date = d.toISOString().slice(0, 10);
-  return state.interval === 'day' ? date : `${date} ${d.toISOString().slice(11, 16)} IST`;
+  return state.interval === 'day' || state.interval === 'week' ? date : `${date} ${d.toISOString().slice(11, 16)} IST`;
 }
 
 // IST shift so the time axis shows exchange time.
 const ist = t => t + 19800;
 
 function clearSeries() {
+  ind.clear(); hostSeries = null;
   for (const s of Object.values(seriesRefs)) chart.removeSeries(s);
   if (volumeSeries) chart.removeSeries(volumeSeries);
   seriesRefs = {}; volumeSeries = null;
@@ -96,12 +109,12 @@ function render() {
     if (state.focus === 'BASKET') {
       const s = chart.addCandlestickSeries(candleOpts());
       s.setData(c.index.map(p => ({ time: ist(p.t), open: p.o, high: p.h, low: p.l, close: p.value })));
-      seriesRefs.BASKET = s;
+      seriesRefs.BASKET = s; hostSeries = s;
     } else {
       const raw = c.rebased[state.focus] || [];
       const s = chart.addCandlestickSeries(candleOpts());
       s.setData(raw.map(p => ({ time: ist(p.t), open: p.o, high: p.h, low: p.l, close: p.value })));
-      seriesRefs[state.focus] = s;
+      seriesRefs[state.focus] = s; hostSeries = s;
       addVolume(raw);
     }
   } else {
@@ -114,40 +127,43 @@ function render() {
     if (c.index.length) {
       const s = chart.addLineSeries({ color: BASKET_COLOR, lineWidth: 3, title: basketTitle, priceLineVisible: false });
       s.setData(c.index.map(p => ({ time: ist(p.t), value: p.value })));
-      seriesRefs.BASKET = s;
+      seriesRefs.BASKET = s; hostSeries = s;
     }
   }
-  addDonchian(c);
+  if (hostSeries) ind.attach(hostSeries);
+  drawIndicators(c);
   chart.timeScale().fitContent();
   renderTable(c);
   renderNotes(c);
   window.__last = c;
 }
 
-// Donchian channel: on the candle series (its highs/lows) in candle view,
-// or on the basket line (closes) in line view.
-function donchianSource(c) {
+// Donchian + Fibonacci overlay. Uses real OHLC highs/lows of the series being drawn:
+// the selected stock's candles, or the basket's weighted OHLC (line or candle view).
+function indicatorSource(c) {
   if (state.type === 'candle' && state.focus !== 'BASKET') {
-    return { label: state.focus, pts: (c.rebased[state.focus] || []).map(p => ({ t: p.t, h: p.h, l: p.l })) };
+    return { label: state.focus, pts: (c.rebased[state.focus] || []).map(p => ({ time: ist(p.t), h: p.h, l: p.l })) };
   }
-  if (state.type === 'candle') return { label: 'Basket', pts: c.index.map(p => ({ t: p.t, h: p.h, l: p.l })) };
-  return { label: 'Basket (closes)', pts: c.index.map(p => ({ t: p.t, h: p.value, l: p.value })) };
+  return { label: 'Basket', pts: c.index.map(p => ({ time: ist(p.t), h: p.h, l: p.l })) };
 }
-function addDonchian(c) {
-  window.__dc = null;
-  if (!state.dc.on) return;
-  const src = donchianSource(c);
-  const dc = Calc.donchian(src.pts, state.dc.len);
-  window.__dc = { label: src.label, byT: new Map(dc.map(p => [p.t, p])) };
-  if (!dc.length) return;
-  const base = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false };
-  const up = chart.addLineSeries({ ...base, color: DC_COLOR, lineWidth: 1 });
-  const lo = chart.addLineSeries({ ...base, color: DC_COLOR, lineWidth: 1 });
-  const mid = chart.addLineSeries({ ...base, color: DC_COLOR, lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed });
-  up.setData(dc.map(p => ({ time: ist(p.t), value: p.upper })));
-  lo.setData(dc.map(p => ({ time: ist(p.t), value: p.lower })));
-  mid.setData(dc.map(p => ({ time: ist(p.t), value: p.middle })));
-  Object.assign(seriesRefs, { DC_UP: up, DC_LO: lo, DC_MID: mid });
+function drawIndicators(c) {
+  c = c || window.__last;
+  if (!c || !hostSeries) { renderIndReadout(null); return; }
+  const src = indicatorSource(c);
+  const latest = ind.draw(src.pts, state.ind);
+  renderIndReadout(latest, src, c);
+}
+function renderIndReadout(latest, src) {
+  const el = $('#indReadout');
+  if (!state.ind.dcOn) { el.textContent = ''; return; }
+  if (!latest) {
+    el.innerHTML = src ? `<span class="muted">Donchian ${state.ind.length}: needs ${state.ind.length} candles, ${src.pts.length} loaded — no values yet. Load a longer range.</span>` : '';
+    return;
+  }
+  const f = v => v.toFixed(2);
+  el.innerHTML = `<b>DC ${state.ind.length} · ${esc(src.label)}</b> ` +
+    `<span style="color:${DCFib.COLORS.upper}">U ${f(latest.upper)}</span> · <span style="color:${DCFib.COLORS.basis}">B ${f(latest.basis)}</span> · <span style="color:${DCFib.COLORS.lower}">L ${f(latest.lower)}</span>` +
+    latest.fibs.map(x => ` · <span style="color:${x.color}">${x.ratio} ${f(x.value)}</span>`).join('');
 }
 
 function candleOpts() {
@@ -254,9 +270,11 @@ async function loadData() {
   if (!from || !to || from > to) return banner('warn', 'Choose a valid date range.');
   const days = (new Date(to) - new Date(from)) / 864e5;
   if (days > MAX_DAYS[state.interval]) return banner('warn', `Range too long for ${state.interval} candles (max ${MAX_DAYS[state.interval]} days in this dashboard). Shorten the range or use 1D.`);
-  showState('Loading candles from Kite… (historical API is limited to 3 requests/second)');
+  showState(days > 2000 ? 'Loading long history from Kite… this can take ~20 s (historical API is limited to 3 requests/second).' : 'Loading candles from Kite… (historical API is limited to 3 requests/second)');
   try {
-    const d = await api(`/api/history?interval=${state.interval}&from=${from}&to=${to}`);
+    const fetchInterval = state.interval === 'week' ? 'day' : state.interval;
+    const d = await api(`/api/history?interval=${fetchInterval}&from=${from}&to=${to}`);
+    if (state.interval === 'week') for (const s of Object.keys(d.series)) d.series[s] = Calc.resampleWeekly(d.series[s]);
     state.data = d;
     const errs = Object.entries(d.errors || {});
     if (errs.length) banner('warn', `Some data unavailable — ${errs.map(([s, m]) => `${esc(s)}: ${esc(m)}`).join('; ')}. These stocks are excluded; nothing is filled in.`);
@@ -297,14 +315,34 @@ segs('range', v => { setRange(Number(v)); if (state.connected) loadData(); });
 segs('type', v => { state.type = v; $('#focusSel').hidden = v !== 'candle'; render(); });
 $('#focusSel').innerHTML = `<option value="BASKET">Basket (approx.)</option>` + STOCKS.map(s => `<option value="${esc(s.sym)}">${esc(s.sym)}</option>`).join('');
 $('#focusSel').addEventListener('change', e => { state.focus = e.target.value; render(); });
-$('#dcOn').checked = state.dc.on;
-$('#dcLen').value = state.dc.len;
-$('#dcOn').addEventListener('change', e => { state.dc.on = e.target.checked; save('dc', state.dc); render(); });
-$('#dcLen').addEventListener('change', e => {
-  const n = Math.round(Number(e.target.value));
-  state.dc.len = Number.isFinite(n) ? Math.min(500, Math.max(2, n)) : 20;
-  e.target.value = state.dc.len; save('dc', state.dc); render();
+// ---------- indicator settings panel ----------
+function syncIndPanel() {
+  const c = state.ind;
+  $('#indDc').checked = c.dcOn; $('#indLen').value = c.length; $('#indFib').checked = c.fibOn;
+  $('#indLabels').checked = c.labels; $('#indShade').checked = c.shade;
+  $('#indFibs').innerHTML = c.fibs.map((f, i) => `<label class="fibrow"><input type="checkbox" data-fib-on="${i}" ${f.on ? 'checked' : ''}>
+    <span class="sw" style="background:${f.color}"></span>
+    <input type="number" step="0.001" min="0" max="1" data-fib-ratio="${i}" value="${f.ratio}" aria-label="Fibonacci ratio ${i + 1}"></label>`).join('');
+  $('#indToggle').classList.toggle('active', c.dcOn);
+}
+function applyInd() { save('ind', state.ind); syncIndPanel(); drawIndicators(); }
+$('#indToggle').addEventListener('click', e => { e.stopPropagation(); $('#indPanel').hidden = !$('#indPanel').hidden; });
+document.addEventListener('click', e => { if (!$('#indPanel').hidden && !e.target.closest('#indPanel')) $('#indPanel').hidden = true; });
+$('#indPanel').addEventListener('change', e => {
+  const t = e.target, c = state.ind;
+  if (t.id === 'indDc') c.dcOn = t.checked;
+  else if (t.id === 'indLen') { const n = Math.round(Number(t.value)); c.length = Number.isFinite(n) ? Math.min(2000, Math.max(1, n)) : 200; }
+  else if (t.id === 'indFib') c.fibOn = t.checked;
+  else if (t.id === 'indLabels') c.labels = t.checked;
+  else if (t.id === 'indShade') c.shade = t.checked;
+  else if (t.dataset.fibOn != null) c.fibs[t.dataset.fibOn].on = t.checked;
+  else if (t.dataset.fibRatio != null) { const r = Number(t.value); if (Number.isFinite(r) && r >= 0 && r <= 1) c.fibs[t.dataset.fibRatio].ratio = r; }
+  else return;
+  e.stopPropagation();
+  applyInd();
 });
+$('#indReset').addEventListener('click', () => { state.ind = DCFib.clone(DCFib.DEFAULTS); applyInd(); });
+syncIndPanel();
 $('#applyRange').addEventListener('click', () => { document.querySelectorAll('[data-range]').forEach(x => x.classList.remove('active')); loadData(); });
 
 document.addEventListener('change', e => {
