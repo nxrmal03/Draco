@@ -164,7 +164,6 @@ function addVolume(raw) {
 
 function renderLegend() {
   const items = [`<label class="on"><span class="sw" style="background:${BASKET_COLOR};height:4px"></span>${state.view === 'basket' ? 'Basket' : 'Partial Nifty contrib.'}</label>`];
-  if (state.dc.on) items.push(`<label class="on"><span class="sw" style="background:${DC_COLOR}"></span>Donchian ${state.dc.len}</label>`);
   for (const s of STOCKS) {
     items.push(`<label class="${state.on[s.sym] ? 'on' : ''}"><input type="checkbox" data-sym="${esc(s.sym)}" ${state.on[s.sym] ? 'checked' : ''}><span class="sw" style="background:${s.color}"></span>${esc(s.sym)}</label>`);
   }
@@ -218,39 +217,6 @@ function renderNotes(c) {
     `source: Kite Connect · ${new Date(state.data.fetchedAt).toLocaleString()}`,
   ].filter(Boolean).join(' · ');
 }
-
-// ---------- tooltip ----------
-chart.subscribeCrosshairMove(param => {
-  const tip = $('#tooltip');
-  const c = window.__last;
-  if (!c || !param.time || !param.point || param.point.x < 0) { tip.hidden = true; return; }
-  const t = param.time - 19800;
-  const b = c.byT.get(t);
-  const rows = [];
-  rows.push(`<tr class="h"><td>${esc(fmtTime(param.time))}</td><td class="num">Price</td><td class="num">Rebased</td><td class="num">Wt</td><td class="num">Contrib</td></tr>`);
-  if (b) {
-    rows.push(`<tr><td><b>${state.view === 'basket' ? 'Basket' : 'Partial Nifty'}</b></td><td class="num">—</td><td class="num">${b.value.toFixed(2)} <span class="${cls(b.value - 100)}">${pct(b.value / 100 - 1)}</span></td><td class="num">${state.view === 'basket' ? '100%' : (Object.values(c.w).reduce((a, x) => a + x, 0) * 100).toFixed(2) + '%'}</td><td class="num ${cls(b.ret)}">${pct(b.ret, 3)}</td></tr>`);
-  } else {
-    rows.push(`<tr><td colspan="5" class="muted">Basket: no aligned candle at this time</td></tr>`);
-  }
-  for (const st of (state.type === 'candle' ? STOCKS.filter(s => s.sym === state.focus) : [])) {
-    const p = (c.rebased[st.sym] || []).find(x => x.t === t);
-    const w = c.w[st.sym];
-    const contrib = b && b.contrib[st.sym] != null ? b.contrib[st.sym] : null;
-    rows.push(`<tr><td><span style="color:${st.color}">●</span> ${esc(st.sym)}</td>
-      <td class="num">${p ? p.close.toFixed(2) : '<span class="muted">no candle</span>'}</td>
-      <td class="num">${p ? `${p.value.toFixed(2)} <span class="${cls(p.value - 100)}">${pct(p.value / 100 - 1)}</span>` : ''}</td>
-      <td class="num">${w != null ? (w * 100).toFixed(2) + '%' : '—'}</td>
-      <td class="num ${cls(contrib)}">${contrib == null ? '—' : pct(contrib, 3)}</td></tr>`);
-  }
-  tip.innerHTML = `<table>${rows.join('')}</table>`;
-  tip.hidden = false;
-  const box = $('#chart').getBoundingClientRect();
-  const w = tip.offsetWidth;
-  let x = param.point.x + 18; if (x + w > box.width) x = param.point.x - w - 18;
-  tip.style.left = Math.max(4, x) + 'px';
-  tip.style.top = (40 + Math.min(param.point.y, Math.max(0, box.height - tip.offsetHeight))) + 'px';
-});
 
 // ---------- state / banners ----------
 function showState(msg) { const el = $('#chartState'); el.textContent = msg; el.classList.toggle('show', !!msg); }
