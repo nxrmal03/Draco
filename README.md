@@ -1,0 +1,38 @@
+# Nifty Top‑12 Basket Dashboard
+
+A dark, charting‑platform‑style dashboard that charts a weighted basket of 12 Nifty 50 stocks from **Zerodha Kite Connect** data. Zero npm dependencies (Node ≥ 18). The chart library (lightweight‑charts 4.1.3) loads from unpkg.
+
+## Configure credentials
+
+1. Create an app at <https://developers.kite.trade/apps>. Set its **Redirect URL** to `http://127.0.0.1:5180/auth/callback`.
+2. Historical candles need the **historical data add‑on** on your Kite Connect plan. Without it you'll see a "Permission denied" banner.
+3. `cp .env.example .env` and fill in `KITE_API_KEY` and `KITE_API_SECRET`. `.env` is git‑ignored. You can also set these as environment variables, or pull them from a secrets manager.
+4. Start the server, open <http://127.0.0.1:5180>, and click **Connect Zerodha**.
+
+```bash
+npm start
+```
+
+### Security model
+- The API key, API secret and access token stay on the server. The browser only gets chart data.
+- Login uses Kite's official flow: `kite.zerodha.com/connect/login` → `request_token` → `POST /session/token` with a SHA‑256 checksum. A random `state` (passed through `redirect_params`) guards the callback against CSRF.
+- The access token lives only in memory: it's never written to disk or logged. Restarting the server or pressing Disconnect (`DELETE /session/token`) ends the session. Kite tokens also expire every day around 06:00 IST.
+- The server binds to `127.0.0.1` by default. If you deploy it anywhere else, put it behind HTTPS and your own auth, because whoever can reach it can use your Kite session.
+
+## Kite endpoints & limits used
+| Endpoint | Use | Limit honoured |
+|---|---|---|
+| `GET /instruments/NSE` | map symbols → instrument tokens (cached daily) | 1 req/s |
+| `GET /instruments/historical/{token}/{interval}` | OHLCV candles | 3 req/s; per‑request ranges of 60/100/200/400/2000 days for minute/5m/15m/60m/day (ranges are chunked) |
+| `GET /quote/ohlc` | LTP + previous close (every 30 s) | 1 req/s |
+
+Error states: not configured, disconnected, session expired (`TokenException`), permission (`PermissionException`), rate limit (HTTP 429), data unavailable per stock, and generic API errors. The app never makes up a price. When data is missing, it shows an empty or explanatory state.
+
+## Calculations
+See `public/calc.js` (tested in `test/calc.test.js`, run with `npm test`) and the in‑app Methodology panel:
+- Rebase: `close / close_on_start × 100`.
+- Basket: `w_i = nifty_w_i / Σ selected`. The basket return is `Σ w_i r_i`, chain‑linked from 100.
+- Contribution view: raw Nifty weights (Σ = 59.17%). This is a partial estimate of these stocks' contribution to Nifty's return.
+- Alignment: the basket uses only timestamps where every selected stock has a candle. Skipped timestamps are counted in the footer, never filled with a zero return.
+
+Weights are a frozen **16 Nov 2026 snapshot**. You can edit them in the UI; edits are saved in localStorage. Not investment advice.

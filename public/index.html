@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nifty Top-12 Basket</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">◆</span> Basket<span class="muted">Scope</span></div>
+  <div class="title">Nifty 50 · Top‑12 Weighted Basket</div>
+  <div class="conn">
+    <span id="connDot" class="dot"></span><span id="connText">Checking…</span>
+    <a id="loginBtn" class="btn primary" href="/auth/login" hidden>Connect Zerodha</a>
+    <button id="logoutBtn" class="btn" hidden>Disconnect</button>
+  </div>
+</header>
+
+<div id="banner" class="banner" hidden></div>
+
+<section class="toolbar">
+  <div class="group" role="group" aria-label="View">
+    <button class="seg active" data-view="basket">Top 12 Weighted Basket</button>
+    <button class="seg" data-view="contrib">Nifty 50 Contribution View</button>
+  </div>
+  <div class="group" role="group" aria-label="Interval">
+    <button class="seg" data-interval="5minute">5m</button>
+    <button class="seg" data-interval="15minute">15m</button>
+    <button class="seg" data-interval="60minute">1H</button>
+    <button class="seg active" data-interval="day">1D</button>
+  </div>
+  <div class="group" role="group" aria-label="Range">
+    <button class="seg" data-range="7">1W</button>
+    <button class="seg" data-range="30">1M</button>
+    <button class="seg" data-range="91">3M</button>
+    <button class="seg" data-range="182">6M</button>
+    <button class="seg active" data-range="365">1Y</button>
+    <button class="seg" data-range="1095">3Y</button>
+  </div>
+  <div class="group dates">
+    <input type="date" id="fromDate" aria-label="From date"> <span class="muted">→</span>
+    <input type="date" id="toDate" aria-label="To date">
+    <button class="btn" id="applyRange">Load</button>
+  </div>
+  <div class="group" role="group" aria-label="Chart type">
+    <button class="seg active" data-type="line">Line</button>
+    <button class="seg" data-type="candle">Candles</button>
+    <select id="focusSel" aria-label="Candle series" hidden></select>
+  </div>
+</section>
+
+<main class="layout">
+  <section class="chart-card">
+    <div class="legend" id="legend"></div>
+    <div id="chart" class="chart"></div>
+    <div id="tooltip" class="tooltip" hidden></div>
+    <div id="chartState" class="chart-state"></div>
+    <div class="chart-foot">
+      <span id="viewNote"></span>
+      <span id="dataNote" class="muted"></span>
+    </div>
+  </section>
+
+  <aside class="side-card">
+    <div class="side-head">
+      <h2>Weights &amp; performance</h2>
+      <span class="badge" title="Index weights change over time; these are frozen">Snapshot · 16 Nov 2026</span>
+    </div>
+    <div class="table-wrap">
+      <table id="wtable">
+        <thead><tr>
+          <th></th><th>Stock</th><th class="num">Nifty wt %</th><th class="num">Basket wt</th>
+          <th class="num">Return</th><th class="num">Contrib.</th><th class="num">LTP</th>
+        </tr></thead>
+        <tbody></tbody>
+        <tfoot><tr><td></td><td>Selected</td><td class="num" id="sumW"></td><td class="num">100%</td><td class="num" id="basketRet"></td><td class="num" id="sumContrib"></td><td></td></tr></tfoot>
+      </table>
+    </div>
+    <div class="side-actions">
+      <button class="btn" id="allOn">All on</button>
+      <button class="btn" id="allOff">All off</button>
+      <button class="btn" id="resetW">Reset weights</button>
+    </div>
+    <p class="fine">Edit any weight to override the snapshot. Edits are saved in this browser only. LTP from Kite <code>/quote/ohlc</code>, refreshed every 30 s while connected.</p>
+  </aside>
+</main>
+
+<details class="method" open>
+  <summary>Methodology</summary>
+  <div class="method-grid">
+    <div><h3>Rebasing</h3><p>Each stock’s close is divided by its close on the first common candle of the selected range and multiplied by 100. A line at 112 means +12% since the start. This compares percentage performance; it is not a z‑score.</p></div>
+    <div><h3>Weight normalization</h3><p>Basket view: <code>w<sub>i</sub> = nifty_w<sub>i</sub> / Σ selected nifty_w</code>, so selected weights sum to 100%. Each period’s basket return is <code>Σ w<sub>i</sub> · r<sub>i</sub></code>, chain‑linked from 100 (weights reset every period, i.e. constant‑weight).</p></div>
+    <div><h3>Frozen weight snapshot</h3><p>Weights are the 16 Nov 2026 Nifty 50 snapshot (12 stocks = 59.17%). Real index weights drift with prices and change at rebalances; this dashboard does not update them.</p></div>
+    <div><h3>Basket vs. partial Nifty contribution</h3><p>Contribution view uses the raw Nifty weights (summing to 59.17%), so <code>Σ nifty_w<sub>i</sub> · r<sub>i</sub></code> estimates how many percentage points these 12 stocks added to Nifty’s return. It is a <strong>partial</strong> view: the other 38 constituents (~40.8%) are excluded, so it is not a Nifty 50 replication.</p></div>
+    <div><h3>Data &amp; alignment</h3><p>OHLCV from Zerodha Kite Connect historical API, validated (non‑positive or malformed candles dropped). Kite equity history is not dividend‑adjusted. The basket only uses timestamps where every selected stock has a candle; other timestamps are skipped and counted, never filled with a zero return.</p></div>
+    <div><h3>Candles</h3><p>Basket candles are approximate: weighted open/high/low assume all highs and lows coincide. Volume is shown only for a single stock; a basket volume would be meaningless.</p></div>
+  </div>
+  <p class="fine">For information only; not investment advice.</p>
+</details>
+
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<script src="/calc.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
