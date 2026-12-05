@@ -1,4 +1,4 @@
-/* global LightweightCharts, Strategy, state, chart, hostSeries, render, esc, STOCKS, $ */
+/* global LightweightCharts, Strategy, RsiStrategy, state, chart, hostSeries, render, esc, STOCKS, $ */
 // UI for the Donchian Fib 0.786 strategy: settings panel, chart overlays, backtest dashboard.
 // The engine lives in strategy.js; indicator math in calc.js. Simulation only — no orders.
 'use strict';
@@ -10,8 +10,9 @@ const BT = (() => {
   let eqChart = null, ddChart = null;
 
   function loadCfg() {
-    try { return { ...Strategy.DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY)) || {}) }; }
-    catch { return { ...Strategy.DEFAULTS }; }
+    const base = { ...Strategy.DEFAULTS, ...RsiStrategy.DEFAULTS, strategy: 'dcfib' };
+    try { return { ...base, ...(JSON.parse(localStorage.getItem(KEY)) || {}) }; }
+    catch { return base; }
   }
   function saveCfg() { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch { /* ignore */ } }
 
@@ -33,11 +34,24 @@ const BT = (() => {
     return t + (INTERVAL_SEC[state.interval] || 0);
   }
 
+  // ---------- strategy engines ----------
+  const isRsi = () => cfg.strategy === 'rsi';
+  const ENGINES = {
+    dcfib: { name: 'Donchian Fib 0.786 – Bullish Crossover', mod: () => Strategy },
+    rsi: { name: 'RSI Momentum Breakout', mod: () => RsiStrategy },
+  };
+  const engine = (k = cfg.strategy) => ENGINES[k].mod();
+  const onChart = () => cfg.instrument !== 'NIFTY' && state.type === 'candle' && state.focus === cfg.instrument;
+
   // ---------- instrument data (actual OHLC, not rebased) ----------
   function instrumentData(c) {
     if (cfg.instrument === 'BASKET') {
       const rvol = cfg.volConfirm ? Calc.basketVolume(state.data.series, c.aligned, c.selected, Calc.normalize(state.weights, c.selected), cfg.volLen).map(p => p.rvol) : undefined;
       return { candles: c.index.map(p => ({ t: p.t, o: p.o, h: p.h, l: p.l, c: p.value })), k: 1, synthetic: true, rvol };
+    }
+    if (cfg.instrument === 'NIFTY') {
+      // Index candles: real prices, but an index is not directly tradable (synthetic signal performance).
+      return { candles: (state.data.benchmark && state.data.benchmark.candles) || [], k: 1, synthetic: true };
     }
     const raw = (state.data.series[cfg.instrument] || []);
     const startBar = raw.find(x => x.t >= c.startT);
@@ -52,20 +66,26 @@ const BT = (() => {
     syncPanel();
     if (!cfg.enabled || !c || !state.data || !hostSeries) { $('#btDash').hidden = true; hideTip(); return; }
     // First data load with the strategy already enabled: show its instrument's candles once.
-    if (!autoShown) { autoShown = true; if (state.type !== 'candle' || state.focus !== cfg.instrument) { showOnChart(); return; } }
+    if (!autoShown) { autoShown = true; if (cfg.instrument !== 'NIFTY' && !onChart()) { showOnChart(); return; } }
     const d = instrumentData(c);
     if (!d.candles.length) { $('#btDash').hidden = true; return; }
     const now = Date.now() / 1000;
     const N = d.candles.length;
-    result = Strategy.run(d.candles, cfg, { rvol: d.rvol, confirmed: i => i < N - 1 || now >= candleEnd(d.candles[i].t) });
+    const opts = { rvol: d.rvol, confirmed: i => i < N - 1 || now >= candleEnd(d.candles[i].t) };
+    result = engine().run(d.candles, cfg, opts);
     result.k = d.k; result.synthetic = d.synthetic; result.candles = d.candles;
-    result.split = Strategy.runSplit(d.candles, cfg, { rvol: d.rvol, confirmed: i => i < N - 1 || now >= candleEnd(d.candles[i].t) });
+    result.split = engine().runSplit(d.candles, cfg, opts);
+    // The other strategy on the same data, window, capital and costs — for the comparison table.
+    const other = isRsi() ? 'dcfib' : 'rsi';
+    result.other = { key: other, res: engine(other).run(d.candles, cfg, opts) };
     // Overlays only when the chart is showing this instrument's candles; results/dashboard always.
-    if (state.type === 'candle' && state.focus === cfg.instrument) drawOverlays(c);
+    if (onChart()) drawOverlays(c);
+    if (typeof drawRsi === 'function' && window.__last === c) drawRsi(c);
     renderDash();
   }
 
   function showOnChart() {
+    if (cfg.instrument === 'NIFTY') { render(); return; }
     state.type = 'candle'; state.focus = cfg.instrument;
     document.querySelectorAll('[data-type]').forEach(b => b.classList.toggle('active', b.dataset.type === 'candle'));
     $('#focusSel').hidden = false; $('#focusSel').value = cfg.instrument;
@@ -113,14 +133,16 @@ const BT = (() => {
     for (const tr of result.trades) {
       if (!visible(tr.entryT)) continue;
       items.push({ t1: ist(tr.entryT), t2: ist(tr.exitT), entry: tr.entryPrice * k, stop: tr.stop * k, target: tr.target * k });
-      markers.push({ time: ist(tr.entryT), position: 'belowBar', shape: 'arrowUp', color: '#22c38e', id: 'e' + tr.id, text: '' });
+      const sh = tr.side === 'short';
+      markers.push({ time: ist(tr.entryT), position: sh ? 'aboveBar' : 'belowBar', shape: sh ? 'arrowDown' : 'arrowUp', color: sh ? '#f0505a' : '#22c38e', id: 'e' + tr.id, text: '' });
       const tp = tr.exitReason.startsWith('Target');
-      markers.push({ time: ist(tr.exitT), position: tp ? 'aboveBar' : 'belowBar', shape: tp ? 'circle' : 'square', color: tp ? '#22c38e' : '#f0505a', id: 'x' + tr.id, text: tp ? 'TP' : 'SL' });
+      markers.push({ time: ist(tr.exitT), position: (tp !== sh) ? 'aboveBar' : 'belowBar', shape: tp ? 'circle' : 'square', color: tp ? '#22c38e' : '#f0505a', id: 'x' + tr.id, text: tp ? 'TP' : 'SL' });
     }
     if (result.open && visible(result.open.entryT)) {
       const o = result.open;
       items.push({ t1: ist(o.entryT), t2: ist(lastT), entry: o.entryPrice * k, stop: o.stop * k, target: o.target * k });
-      markers.push({ time: ist(o.entryT), position: 'belowBar', shape: 'arrowUp', color: '#22c38e', id: 'open', text: 'Open' });
+      const sh = o.side === 'short';
+      markers.push({ time: ist(o.entryT), position: sh ? 'aboveBar' : 'belowBar', shape: sh ? 'arrowDown' : 'arrowUp', color: sh ? '#f0505a' : '#22c38e', id: 'open', text: 'Open' });
     }
     markers.sort((a, b) => a.time - b.time);
     hostSeries.setMarkers(markers);
@@ -145,10 +167,12 @@ const BT = (() => {
       tr = result.trades.find(x => x.entryT === t || x.exitT === t) || (result.open && result.open.entryT === t ? { open: true, ...result.open } : null);
     }
     if (!tr) return hideTip();
+    const sig = tr.rsiAtEntry != null ? ['RSI at signal', tr.rsiAtEntry.toFixed(2)] : ['Fib at entry', tr.fibAtEntry.toFixed(2)];
+    const side = tr.side ? ` · ${tr.side === 'short' ? 'Short' : 'Long'}` : '';
     const rows = tr.open
-      ? [['Status', 'Open (not closed)'], ['Entry', `${fmtT(tr.entryT)} @ ${tr.entryPrice.toFixed(2)}`], ['Fib at entry', tr.fibAtEntry.toFixed(2)],
+      ? [['Status', `Open (not closed)${side}`], ['Entry', `${fmtT(tr.entryT)} @ ${tr.entryPrice.toFixed(2)}`], sig,
         ['Stop / Target', `${tr.stop.toFixed(2)} / ${tr.target.toFixed(2)}`], ['Qty', tr.qty], ['Unrealized', money(tr.unrealized)]]
-      : [['Trade', `#${tr.id} · ${tr.exitReason}`], ['Entry', `${fmtT(tr.entryT)} @ ${tr.entryPrice.toFixed(2)}`], ['Fib at entry', tr.fibAtEntry.toFixed(2)],
+      : [['Trade', `#${tr.id}${side} · ${tr.exitReason}`], ['Entry', `${fmtT(tr.entryT)} @ ${tr.entryPrice.toFixed(2)}`], sig,
         ['Stop / Target', `${tr.stop.toFixed(2)} / ${tr.target.toFixed(2)}`], ['Exit', `${fmtT(tr.exitT)} @ ${tr.exitPrice.toFixed(2)}`],
         ['Qty · Held', `${tr.qty} · ${tr.bars} candles`], ['Net P&L', `<span class="${sgn(tr.net)}">${money(tr.net)} (${tr.retPct.toFixed(2)}%)</span>`]];
     el.innerHTML = `<table>${rows.map(([a, b]) => `<tr><td class="muted">${a}</td><td>${b}</td></tr>`).join('')}</table>`;
@@ -163,10 +187,19 @@ const BT = (() => {
   function renderDash() {
     const m = result.metrics, dash = $('#btDash');
     dash.hidden = false;
-    const name = cfg.instrument === 'BASKET' ? 'Top‑3 Basket (synthetic index — not directly tradable)' : cfg.instrument;
+    const name = { BASKET: 'Top‑3 Basket — synthetic signal performance (not directly tradable)', NIFTY: 'NIFTY 50 index — synthetic signal performance (not directly tradable)' }[cfg.instrument] || cfg.instrument;
+    $('#btTitle').textContent = `Backtest · ${ENGINES[cfg.strategy].name}`;
+    $('#btSigCol').textContent = isRsi() ? 'RSI @ signal' : 'Fib @ entry';
+    $('#btFoot').textContent = 'Simulated on historical candles; past results don’t predict future returns. Entries use only closed candles. ' +
+      (isRsi() && cfg.execution === 'nextOpen' ? 'Next-open entries can exit on the entry candle; ' : 'Exits start the candle after entry; ') +
+      'if stop and target are both touched in one candle, the stop is assumed first; gaps fill at the open. Not investment advice.';
     const span = result.equity.length ? `${day(result.equity[0].t)} → ${day(result.equity[result.equity.length - 1].t)}` : '—';
     const trend = { none: '', basisRising: ` · trend: basis rising vs ${cfg.trendLookback} candles ago`, ema: ` · trend: close > EMA ${cfg.emaLen}` }[cfg.trendFilter] || '';
-    $('#btMeta').innerHTML = `${esc(name)} · ${esc(tfLabel())} · ${span} · Donchian ${cfg.length} · Fib ${cfg.fibRatio} · 1:${cfg.rr} · SL ${esc(slLabel())}${trend}` +
+    const params = isRsi()
+      ? `RSI ${cfg.rsiLen} · long > ${cfg.upper} / short < ${cfg.lower} · ${({ both: 'long & short', long: 'long only', short: 'short only' })[cfg.direction]} · 1:${cfg.rsiRr} · SL ${esc(slLabel())} · entry at ${cfg.execution === 'nextOpen' ? 'next open' : 'signal close'}` +
+        (result.ignored ? ` · ${result.ignored} signal(s) ignored while a position was open` : '')
+      : `Donchian ${cfg.length} · Fib ${cfg.fibRatio} · 1:${cfg.rr} · SL ${esc(slLabel())}${trend}`;
+    $('#btMeta').innerHTML = `${esc(name)} · ${esc(tfLabel())} · ${span} · ${params}` +
       (result.filtered ? ` · ${result.filtered} crossover(s) blocked by trend filter` : '') +
       (cfg.volConfirm ? ` · volume: RVOL ${cfg.volLen} ≥ ${cfg.volMult}×${result.volFiltered ? ` (${result.volFiltered} crossover(s) blocked)` : ''}` : '') +
       ` · costs ${cfg.brokeragePct}% brokerage + ${cfg.slippagePct}% slippage per side` +
@@ -181,6 +214,12 @@ const BT = (() => {
       ['Avg loss / trade', m.losses ? money(m.avgLoss) : '—', 'down'], ['Actual R:R', m.actualRR == null ? '—' : '1:' + m.actualRR.toFixed(2)],
       ['Max consec. wins', m.maxConsecWins], ['Max consec. losses', m.maxConsecLosses],
     ];
+    if (isRsi()) {
+      const wr = v => (v == null ? '—' : (v * 100).toFixed(1) + '%');
+      cards.splice(5, 0, ['Long / Short trades', `${m.longs} / ${m.shorts}`], ['Long win rate', wr(m.longWinRate)], ['Short win rate', wr(m.shortWinRate)]);
+      cards.splice(3, 0, ['Net P&L', money(m.netPnl), sgn(m.netPnl)]);
+      cards.push(['Avg holding', m.avgBars == null ? '—' : m.avgBars.toFixed(1) + ' candles']);
+    }
     $('#btCards').innerHTML = cards.map(([a, b, c]) => `<div class="card"><div class="muted">${a}</div><div class="v ${c || ''}">${b}</div></div>`).join('');
     drawCurves(m);
     renderMonthly(m.monthly);
@@ -188,6 +227,26 @@ const BT = (() => {
     renderDistribution();
     renderTrades();
     renderSplit();
+    renderCompare();
+  }
+
+  // ---------- RSI vs Donchian Fib comparison ----------
+  function renderCompare() {
+    const o = result.other; if (!o) { $('#btCmpBox').hidden = true; return; }
+    $('#btCmpBox').hidden = false;
+    const cols = [[cfg.strategy, result], [o.key, o.res]];
+    const f = (v, fn) => (v == null ? '—' : fn(v));
+    const rows = [
+      ['Trades', r => r.metrics.total], ['Total return', r => `<span class="${sgn(r.metrics.totalReturn)}">${pc(r.metrics.totalReturn)}</span>`],
+      ['CAGR', r => `<span class="${sgn(r.metrics.cagr)}">${pc(r.metrics.cagr)}</span>`],
+      ['Win rate', r => f(r.metrics.winRate, v => (v * 100).toFixed(1) + '%')],
+      ['Profit factor', r => f(r.metrics.profitFactor, v => (v === Infinity ? '∞' : v.toFixed(2)))],
+      ['Max drawdown', r => `<span class="down">${pc(r.metrics.maxDrawdown)}</span>`],
+      ['Open position', r => (r.open ? 'yes' : 'no')],
+    ];
+    $('#btCmp').innerHTML = `<table class="bt-trades"><thead><tr><th></th>${cols.map(([k]) => `<th class="num">${esc(ENGINES[k].name)}${k === cfg.strategy ? ' (selected)' : ''}</th>`).join('')}</tr></thead><tbody>` +
+      rows.map(([l, fn]) => `<tr><td>${l}</td>${cols.map(([, r]) => `<td class="num">${fn(r)}</td>`).join('')}</tr>`).join('') +
+      '</tbody></table><p class="fine">Each strategy uses its own settings from this panel. Switch the strategy selector to edit the other one.</p>';
   }
 
   // ---------- in-sample / out-of-sample comparison ----------
@@ -271,25 +330,27 @@ const BT = (() => {
 
   function renderTrades() {
     const rows = result.trades.slice().reverse().map(t => `<tr>
-      <td>${t.id}</td><td>${fmtT(t.entryT)}</td><td class="num">${t.entryPrice.toFixed(2)}</td><td class="num">${t.fibAtEntry.toFixed(2)}</td>
+      <td>${t.id}</td><td class="${t.side === 'short' ? 'down' : 'up'}">${t.side === 'short' ? 'Short' : 'Long'}</td><td>${fmtT(t.entryT)}</td><td class="num">${t.entryPrice.toFixed(2)}</td><td class="num">${(t.rsiAtEntry ?? t.fibAtEntry).toFixed(2)}</td>
       <td class="num">${t.stop.toFixed(2)}</td><td class="num">${t.target.toFixed(2)}</td><td>${fmtT(t.exitT)}</td><td class="num">${t.exitPrice.toFixed(2)}</td>
       <td class="num">${t.bars}</td><td class="num">${t.qty}</td><td class="num ${sgn(t.net)}">${money(t.net)}</td><td class="num ${sgn(t.net)}">${t.retPct.toFixed(2)}%</td><td>${esc(t.exitReason)}</td></tr>`);
-    $('#btTrades tbody').innerHTML = rows.join('') || '<tr><td colspan="13" class="muted">No completed trades in this window.</td></tr>';
+    $('#btTrades tbody').innerHTML = rows.join('') || '<tr><td colspan="14" class="muted">No completed trades in this window.</td></tr>';
   }
 
   function exportCSV() {
     if (!result) return;
-    const blob = new Blob([Strategy.toCSV(result.trades, fmtT)], { type: 'text/csv' });
+    const blob = new Blob([engine().toCSV(result.trades, fmtT)], { type: 'text/csv' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `donchian-fib-${cfg.fibRatio}-${cfg.instrument}-${state.interval}.csv`;
+    a.download = isRsi() ? `rsi-breakout-${cfg.rsiLen}-${cfg.instrument}-${state.interval}.csv` : `donchian-fib-${cfg.fibRatio}-${cfg.instrument}-${state.interval}.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
   // ---------- settings panel ----------
   const tfLabel = () => ({ '5minute': '5m', '15minute': '15m', '60minute': '1H', day: '1D', week: '1W' }[state.interval] || state.interval);
-  const slLabel = () => ({ signalLow: 'signal low', donchianLower: 'Donchian lower', fixedPct: `${cfg.slPct}%`, atr: `${cfg.atrMult}×ATR(${cfg.atrLen})` }[cfg.slMethod]);
+  const slLabel = () => (isRsi()
+    ? ({ signal: 'signal candle low/high', atr: `${cfg.atrMult}×ATR(${cfg.atrLen})`, fixed: `${cfg.rsiSlPct}%` }[cfg.rsiSl])
+    : { signalLow: 'signal low', donchianLower: 'Donchian lower', fixedPct: `${cfg.slPct}%`, atr: `${cfg.atrMult}×ATR(${cfg.atrLen})` }[cfg.slMethod]);
 
   function syncPanel() {
     const p = $('#stPanel');
@@ -304,13 +365,18 @@ const BT = (() => {
     $('#stTrendLbRow').hidden = cfg.trendFilter !== 'basisRising';
     $('#stEmaRow').hidden = cfg.trendFilter !== 'ema';
     $('#stVolRow').hidden = !cfg.volConfirm;
+    p.querySelector('.st-rsi').hidden = !isRsi(); p.querySelector('.st-dc').hidden = isRsi();
+    $('#stRsiSlPctRow').hidden = cfg.rsiSl !== 'fixed';
+    $('#stRsiAtrRow').hidden = cfg.rsiSl !== 'atr';
+    $('#stTitle').textContent = ENGINES[cfg.strategy].name;
     $('#stToggle').classList.toggle('active', cfg.enabled);
   }
 
   function rerun() { saveCfg(); afterRender(ctx); }
 
   function init() {
-    $('#stInstrument').innerHTML = `<option value="BASKET">Top‑3 Basket (synthetic)</option>` + STOCKS.map(s => `<option value="${esc(s.sym)}">${esc(s.sym)}</option>`).join('');
+    $('#stInstrument').innerHTML = `<option value="BASKET">Top‑3 Stocks Combined (synthetic)</option>` + STOCKS.map(s => `<option value="${esc(s.sym)}">${esc(s.sym)}</option>`).join('') +
+      '<option value="NIFTY">NIFTY 50 index (synthetic)</option>';
     $('#stToggle').addEventListener('click', e => { e.stopPropagation(); $('#stPanel').hidden = !$('#stPanel').hidden; $('#indPanel').hidden = true; });
     document.addEventListener('click', e => { if (!$('#stPanel').hidden && !e.target.closest('#stPanel')) $('#stPanel').hidden = true; });
     $('#stPanel').addEventListener('change', e => {
@@ -326,10 +392,10 @@ const BT = (() => {
         if (el.step === '1') v = Math.round(v);
       }
       cfg[key] = v;
-      if (key === 'enabled' || key === 'instrument') { saveCfg(); if (cfg.enabled) showOnChart(); else afterRender(ctx); return; }
+      if (key === 'enabled' || key === 'instrument' || key === 'strategy') { saveCfg(); if (cfg.enabled) showOnChart(); else afterRender(ctx); return; }
       rerun();
     });
-    $('#stReset').addEventListener('click', () => { const en = cfg.enabled, ins = cfg.instrument; cfg = { ...Strategy.DEFAULTS, enabled: en, instrument: ins }; rerun(); });
+    $('#stReset').addEventListener('click', () => { const en = cfg.enabled, ins = cfg.instrument; cfg = { ...Strategy.DEFAULTS, ...RsiStrategy.DEFAULTS, strategy: cfg.strategy, enabled: en, instrument: ins }; rerun(); });
     $('#btCsv').addEventListener('click', exportCSV);
     // 70/30 split of the current backtest window (by candle count), using loaded data.
     $('#stSplit70').addEventListener('click', e => {
@@ -344,7 +410,12 @@ const BT = (() => {
     syncPanel();
   }
 
-  return { init, afterRender, get result() { return result; }, get cfg() { return cfg; } };
+  /** RSI pane settings while the RSI strategy is running on the series shown on the chart. */
+  function rsiView() {
+    return cfg.enabled && isRsi() && onChart() ? { len: cfg.rsiLen, upper: cfg.upper, lower: cfg.lower, signals: result ? result.trades.concat(result.open ? [result.open] : []) : [] } : null;
+  }
+
+  return { init, afterRender, rsiView, get result() { return result; }, get cfg() { return cfg; } };
 })();
 BT.init();
 if (window.__last !== undefined) BT.afterRender(window.__last);

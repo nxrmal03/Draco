@@ -63,6 +63,28 @@ Simulation only. It never sends orders to Zerodha. Open **⚑ Strategy**, tick *
 
 The pane under the chart shows Wilder RSI (default 14, editable in the legend) for the basket, or for the selected stock in candle view. It matches TradingView's ta.rsi: average gain and loss start as the simple mean of the first N changes, then use Wilder smoothing. Lines at 70 and 30 mark overbought and oversold. The pane shares the chart's time axis and crosshair.
 
+## RSI Momentum Breakout strategy
+
+Pick it in **⚑ Strategy → Strategy**. The Donchian Fib strategy is unchanged and still selectable.
+
+- **Signals** come from closed candles only. Long when RSI crosses above 70 (`prev ≤ 70 and now > 70`); short when it crosses below 30 (`prev ≥ 30 and now < 30`). Every entry needs a fresh crossover.
+- **Entry** is at the signal close, or at the next candle's open (optional mode).
+- **Stop and target:**
+  - Stop is the signal candle's low (long) or high (short), an ATR multiple, or a fixed %.
+  - Target = entry ± R:R × risk (default 1:2).
+  - Stop and target stay fixed after entry.
+  - Trades with zero or negative risk are skipped, including next-open fills that gap past the stop.
+- **Positions:** one at a time. Signals that arrive while a position is open are counted as ignored.
+- **Exits:**
+  - Exits start on the candle after entry. Next-open entries can also exit on the entry candle.
+  - If one candle touches both stop and target, the stop counts first. Gaps fill at the open.
+  - Slippage and brokerage are charged on both sides, and shorts are fully cash-covered.
+- **Settings:** RSI period, long and short levels, R:R, direction (long only, short only or both), stop method, execution mode, capital, risk per trade, costs, date range, in-sample/out-of-sample split, and signal source (Top-3 combined, a single stock, or NIFTY 50).
+- **Results:**
+  - Long and short trade counts and win rates, net P&L, average holding period, the usual metrics, equity and drawdown curves, monthly and yearly returns, trade history and CSV export.
+  - A comparison table runs both strategies on the same data.
+- **Synthetic series:** results for the Top-3 combined series and NIFTY 50 are labelled as synthetic signal performance, because neither is directly tradable. RSI and % moves don't change with rebasing (a constant factor), and z-scores are not used.
+
 ## Position drawing tool
 
 Use **▲ Long** / **▼ Short** in the toolbar, then click the chart to place an entry. It starts with a 3% stop and a 2R target, 20 candles wide. Drag the target, stop or entry line to change it, drag the right end of the entry line to change the width, and drag inside the box to move it. Press Delete to remove the selected drawing and Esc to cancel. The label shows R:R and what happened on the loaded candles (target hit, stopped, or open with P&L). If one candle touches both levels, it counts as stopped. Drawings are saved in the browser per instrument and stored relative to the anchor candle's close, so they survive rebasing. This is only a drawing; no orders are placed.

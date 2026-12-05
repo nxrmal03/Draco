@@ -194,7 +194,7 @@ function addEma(c) {
 
 // ---------- RSI pane (separate chart under the main chart, same bars, synced time axis) ----------
 const RSI_COLOR = '#b388ff';
-let rsiChart = null, rsiSeries = null, rsiSyncing = false;
+let rsiChart = null, rsiSeries = null, rsiSyncing = false, rsiLines = [], rsiCfg = null;
 function ensureRsiChart() {
   if (rsiChart) return;
   rsiChart = LightweightCharts.createChart($('#rsiChart'), {
@@ -208,8 +208,6 @@ function ensureRsiChart() {
   });
   rsiSeries = rsiChart.addLineSeries({ color: RSI_COLOR, lineWidth: 1.5, priceLineVisible: false, lastValueVisible: true,
     autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }) });
-  rsiSeries.createPriceLine({ price: 70, color: '#f0505a', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: '' });
-  rsiSeries.createPriceLine({ price: 30, color: '#22c38e', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: '' });
   rsiSeries.createPriceLine({ price: 50, color: '#4a5468', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted, axisLabelVisible: false, title: '' });
   // Same bar indexes as the host series, so syncing the logical range keeps candles aligned.
   chart.timeScale().subscribeVisibleLogicalRangeChange(r => {
@@ -224,21 +222,32 @@ function ensureRsiChart() {
   });
 }
 function setRsiLabel(v) {
-  $('#rsiLabel').innerHTML = `RSI ${state.rsi.len} <b style="color:${RSI_COLOR}">${v == null ? '—' : v.toFixed(2)}</b>` +
-    (v == null ? '' : v >= 70 ? ' <span class="down">overbought</span>' : v <= 30 ? ' <span class="up">oversold</span>' : '');
+  const k = rsiCfg || { len: state.rsi.len, upper: 70, lower: 30 };
+  $('#rsiLabel').innerHTML = `RSI ${k.len}${rsiCfg && rsiCfg.signals ? ' · strategy' : ''} <b style="color:${RSI_COLOR}">${v == null ? '—' : v.toFixed(2)}</b>` +
+    (v == null ? '' : v > k.upper ? ' <span class="down">overbought</span>' : v < k.lower ? ' <span class="up">oversold</span>' : '');
 }
 function drawRsi(c) {
   const pane = $('#rsiPane');
   window.__rsi = null;
-  if (!c || !state.rsi.on || !hostSeries) { pane.hidden = true; return; }
+  // While the RSI strategy runs on the series on the chart, the pane follows its period and levels.
+  const sv = typeof BT !== 'undefined' && BT.rsiView ? BT.rsiView() : null;
+  if (!c || (!state.rsi.on && !sv) || !hostSeries) { pane.hidden = true; return; }
+  rsiCfg = sv || { len: state.rsi.len, upper: 70, lower: 30 };
   const pts = state.type === 'candle' && state.focus !== 'BASKET'
     ? (c.rebased[state.focus] || []).map(p => ({ t: p.t, v: p.value }))
     : c.index.map(p => ({ t: p.t, v: p.value }));
   if (!pts.length) { pane.hidden = true; return; }
   pane.hidden = false;
   ensureRsiChart();
-  const r = Calc.rsi(pts.map(p => p.v), state.rsi.len);
+  const r = Calc.rsi(pts.map(p => p.v), rsiCfg.len);
   rsiSeries.setData(pts.map((p, i) => (r[i] == null ? { time: ist(p.t) } : { time: ist(p.t), value: r[i] })));
+  for (const l of rsiLines) rsiSeries.removePriceLine(l);
+  rsiLines = [[rsiCfg.upper, '#f0505a'], [rsiCfg.lower, '#22c38e']].map(([price, color]) => rsiSeries.createPriceLine({
+    price, color, lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: '' }));
+  const first = pts[0].t;
+  rsiSeries.setMarkers(sv ? sv.signals.filter(t => t.signalT >= first).map(t => ({
+    time: ist(t.signalT), position: t.side === 'short' ? 'aboveBar' : 'belowBar', shape: t.side === 'short' ? 'arrowDown' : 'arrowUp',
+    color: t.side === 'short' ? '#f0505a' : '#22c38e', text: '' })).sort((a, b) => a.time - b.time) : []);
   window.__rsi = new Map(pts.map((p, i) => [ist(p.t), r[i]]));
   window.__rsiLast = r[r.length - 1];
   setRsiLabel(window.__rsiLast);

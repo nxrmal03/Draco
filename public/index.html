@@ -80,11 +80,27 @@
   <div class="ind-wrap">
     <button class="btn" id="stToggle" aria-haspopup="true" aria-controls="stPanel">⚑ Strategy</button>
     <div id="stPanel" class="ind-panel st-panel" hidden role="dialog" aria-label="Strategy settings">
-      <h3>Donchian Fib 0.786 – Bullish Crossover</h3>
+      <h3 id="stTitle">Strategy</h3>
       <p class="fine">Backtest simulation only. No orders are sent to Zerodha.</p>
       <label class="row"><input type="checkbox" data-k="enabled"> Enable strategy</label>
-      <label class="row">Instrument <select id="stInstrument" data-k="instrument"></select></label>
+      <label class="row">Strategy <select data-k="strategy"><option value="dcfib">Donchian Fib 0.786 – Bullish Crossover</option><option value="rsi">RSI Momentum Breakout</option></select></label>
+      <label class="row">Signal source <select id="stInstrument" data-k="instrument"></select></label>
       <label class="row">Timeframe <select id="stTf"><option value="5minute">5m</option><option value="15minute">15m</option><option value="60minute">1H</option><option value="day">1D</option><option value="week">1W</option></select></label>
+      <div class="st-rsi">
+        <div class="grid2">
+          <label>RSI period <input type="number" data-k="rsiLen" min="2" max="200" step="1"></label>
+          <label>Risk : reward 1 : <input type="number" data-k="rsiRr" min="0.1" max="20" step="0.1"></label>
+          <label>Long above <input type="number" data-k="upper" min="1" max="99" step="0.5"></label>
+          <label>Short below <input type="number" data-k="lower" min="1" max="99" step="0.5"></label>
+          <label>Direction <select data-k="direction"><option value="both">Both</option><option value="long">Long only</option><option value="short">Short only</option></select></label>
+          <label>Stop-loss <select data-k="rsiSl"><option value="signal">Signal candle low / high</option><option value="atr">ATR-based</option><option value="fixed">Fixed distance %</option></select></label>
+          <label>Execution <select data-k="execution"><option value="close">Signal candle close</option><option value="nextOpen">Next candle open</option></select></label>
+          <label id="stRsiSlPctRow">Stop distance % <input type="number" data-k="rsiSlPct" min="0.1" max="50" step="0.1"></label>
+        </div>
+        <div class="row" id="stRsiAtrRow"><label>ATR length <input type="number" data-k="atrLen" min="1" max="200" step="1"></label>
+          <label>× <input type="number" data-k="atrMult" min="0.1" max="20" step="0.1"></label></div>
+      </div>
+      <div class="st-dc">
       <div class="grid2">
         <label>Donchian length <input type="number" data-k="length" min="2" max="2000" step="1"></label>
         <label>Entry Fib level <input type="number" data-k="fibRatio" min="0" max="1" step="0.001"></label>
@@ -105,6 +121,7 @@
       <div class="grid2">
         <label title="Take a crossover only if relative volume at the signal candle is at least the multiplier. Basket uses weighted basket RVOL."><input type="checkbox" data-k="volConfirm"> Volume confirmation</label>
         <label id="stVolRow">RVOL <input type="number" data-k="volLen" min="2" max="500" step="1" aria-label="RVOL length"> × <input type="number" data-k="volMult" min="0.5" max="10" step="0.1" aria-label="RVOL multiplier"></label>
+      </div>
       </div>
       <hr>
       <div class="grid2">
@@ -207,11 +224,12 @@
 
 <section id="btDash" class="bt-dash" hidden>
   <div class="bt-head">
-    <h2>Backtest · Donchian Fib 0.786 – Bullish Crossover</h2>
+    <h2 id="btTitle">Backtest</h2>
     <button class="btn" id="btCsv">Export trades CSV</button>
   </div>
   <p id="btMeta" class="fine"></p>
   <div id="btCards" class="bt-cards"></div>
+  <div id="btCmpBox" class="bt-box" hidden><h3>Strategy comparison (same signal source, window, capital and costs)</h3><div id="btCmp" class="table-wrap"></div></div>
   <div id="btSplitBox" class="bt-box" hidden><h3>In-sample vs out-of-sample</h3><div id="btSplit" class="table-wrap"></div></div>
   <div class="bt-grid">
     <div class="bt-box"><h3>Equity curve</h3><div id="btEquity" class="bt-chart"></div></div>
@@ -222,11 +240,11 @@
   </div>
   <div class="bt-box"><h3>Trade history</h3>
     <div class="table-wrap bt-trades-wrap"><table id="btTrades" class="bt-trades"><thead><tr>
-      <th>ID</th><th>Entry date</th><th class="num">Entry</th><th class="num">Fib @ entry</th><th class="num">Stop</th><th class="num">Target</th>
+      <th>ID</th><th>Side</th><th>Entry date</th><th class="num">Entry</th><th class="num" id="btSigCol">Fib @ entry</th><th class="num">Stop</th><th class="num">Target</th>
       <th>Exit date</th><th class="num">Exit</th><th class="num">Held</th><th class="num">Qty</th><th class="num">Net P&amp;L</th><th class="num">Return</th><th>Exit reason</th>
     </tr></thead><tbody></tbody></table></div>
   </div>
-  <p class="fine">Simulated on historical candles; past results don’t predict future returns. Entries use only closed candles (close crosses above the dynamic Fib level). Exits start the candle after entry; if stop and target are both touched in one candle, the stop is assumed first; gaps fill at the open. Not investment advice.</p>
+  <p class="fine" id="btFoot">Simulated on historical candles; past results don’t predict future returns. Entries use only closed candles. Exits start the candle after entry; if stop and target are both touched in one candle, the stop is assumed first; gaps fill at the open. Not investment advice.</p>
 </section>
 
 <details class="method" open>
@@ -242,6 +260,7 @@
     <div><h3>Fibonacci levels</h3><p>Measured only between Basis (0) and Lower (1): <code>level = basis − (basis − lower) × ratio</code>, recomputed for every candle. Not drawn across the full channel. Indicator only — no signals or trades.</p></div>
     <div><h3>Candles</h3><p>Basket candles are approximate: weighted open/high/low assume all highs and lows coincide. Raw volumes of different stocks can't be added, so basket volume uses relative volume (RVOL).</p></div>
     <div><h3>RSI</h3><p>Wilder RSI (default 14) on the closes of the series being drawn: the basket line / basket candles, or the selected stock. Average gain and loss start as the simple mean of the first N changes, then use Wilder smoothing (same as TradingView ta.rsi). Lines at 70 / 30 mark overbought / oversold.</p></div>
+    <div><h3>RSI Momentum Breakout</h3><p>Long when RSI crosses above the upper level (prev ≤ 70, now &gt; 70); short when it crosses below the lower level (prev ≥ 30, now &lt; 30), on closed candles only. Entry at the signal close (or next open), stop at the signal candle low/high (or ATR / fixed %), target = entry ± R:R × risk. One position at a time; a fresh crossover is needed for each entry. RSI and % returns are unchanged by rebasing (a constant factor), and no z‑scores are used. Basket and NIFTY 50 results are synthetic signal performance (not directly tradable); ₹ figures assume you could trade that series at those prices.</p></div>
     <div><h3>Volume confirmation</h3><p>Each stock's RVOL = its candle volume ÷ the average of its previous N candles (current candle excluded). Basket RVOL = weight-averaged stock RVOLs. A candle is <b>volume confirmed</b> when basket RVOL ≥ the multiplier (default 20 candles, 1.5×). Bars show basket turnover (Σ close × volume); bright bars are confirmed, grey are not. NSE index volume is not used.</p></div>
   </div>
   <p class="fine">For information only; not investment advice.</p>
@@ -252,6 +271,7 @@
 <script src="/indicators.js"></script>
 <script src="/app.js"></script>
 <script src="/strategy.js"></script>
+<script src="/rsistrategy.js"></script>
 <script src="/backtest.js"></script>
 <script src="/benchmark.js"></script>
 <script src="/rotation.js"></script>
