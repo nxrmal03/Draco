@@ -5,15 +5,6 @@ const STOCKS = [
   { sym: 'HDFCBANK', name: 'HDFC Bank', w: 10.71, color: '#4e9bff' },
   { sym: 'ICICIBANK', name: 'ICICI Bank', w: 9.72, color: '#f48c42' },
   { sym: 'RELIANCE', name: 'Reliance Industries', w: 7.69, color: '#36c2a8' },
-  { sym: 'BHARTIARTL', name: 'Bharti Airtel', w: 5.60, color: '#e2556b' },
-  { sym: 'LT', name: 'Larsen & Toubro', w: 4.15, color: '#b38cff' },
-  { sym: 'SBIN', name: 'State Bank of India', w: 3.86, color: '#5fd068' },
-  { sym: 'INFY', name: 'Infosys', w: 3.46, color: '#ffd24d' },
-  { sym: 'AXISBANK', name: 'Axis Bank', w: 3.30, color: '#ff7ac6' },
-  { sym: 'KOTAKBANK', name: 'Kotak Mahindra Bank', w: 3.11, color: '#7fd7ff' },
-  { sym: 'BAJFINANCE', name: 'Bajaj Finance', w: 2.59, color: '#c6a46b' },
-  { sym: 'M&M', name: 'Mahindra & Mahindra', w: 2.55, color: '#9fb4c9' },
-  { sym: 'ITC', name: 'ITC', w: 2.43, color: '#a3e05a' },
 ];
 const SNAPSHOT = Object.fromEntries(STOCKS.map(s => [s.sym, s.w]));
 const BASKET_COLOR = '#ffffff';
@@ -105,7 +96,7 @@ function render() {
   else if (!c.index.length) showState('No timestamp where all selected stocks have data in this range.');
   else showState('');
 
-  const basketTitle = state.view === 'basket' ? 'Top‑12 Basket' : 'Partial Nifty contribution';
+  const basketTitle = state.view === 'basket' ? 'Top‑3 Basket' : 'Partial Nifty contribution';
   if (state.type === 'candle') {
     if (state.focus === 'BASKET') {
       const s = chart.addCandlestickSeries(candleOpts());
@@ -224,7 +215,7 @@ function renderTable(c) {
 
 function renderNotes(c) {
   $('#viewNote').innerHTML = state.view === 'basket'
-    ? `<b>Top 12 Weighted Basket</b> — weights normalized to 100% across ${c.selected.length} selected stock(s); constant weights, chain‑linked from 100.`
+    ? `<b>Top 3 Weighted Basket</b> — weights normalized to 100% across ${c.selected.length} selected stock(s); constant weights, chain‑linked from 100.`
     : `<b>Nifty 50 Contribution View</b> — raw Nifty weights (selected sum ${c.selected.reduce((a, s) => a + Number(state.weights[s] || 0), 0).toFixed(2)}%). Line = cumulative estimated contribution of these stocks to Nifty’s return. <b>Partial view, not a Nifty 50 replication.</b>`;
   const dropped = c.aligned.dropped.length;
   const errs = Object.keys(state.data.errors || {});

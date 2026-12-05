@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nifty Top-12 Basket</title>
+<title>Nifty Top-3 Basket</title>
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
 <header class="topbar">
   <div class="brand"><span class="logo">◆</span> Basket<span class="muted">Scope</span></div>
-  <div class="title">Nifty 50 · Top‑12 Weighted Basket</div>
+  <div class="title">Nifty 50 · Top‑3 Weighted Basket</div>
   <div class="conn">
     <span id="connDot" class="dot"></span><span id="connText">Checking…</span>
     <a id="loginBtn" class="btn primary" href="/auth/login" hidden>Connect Zerodha</a>
@@ -21,7 +21,7 @@
 
 <section class="toolbar">
   <div class="group" role="group" aria-label="View">
-    <button class="seg active" data-view="basket">Top 12 Weighted Basket</button>
+    <button class="seg active" data-view="basket">Top 3 Weighted Basket</button>
     <button class="seg" data-view="contrib">Nifty 50 Contribution View</button>
   </div>
   <div class="group" role="group" aria-label="Interval">
@@ -91,6 +91,12 @@
       <label class="row" id="stSlPctRow">Stop % below entry <input type="number" data-k="slPct" min="0.1" max="50" step="0.1"></label>
       <div class="row" id="stAtrRow"><label>ATR length <input type="number" data-k="atrLen" min="1" max="200" step="1"></label>
         <label>× <input type="number" data-k="atrMult" min="0.1" max="20" step="0.1"></label></div>
+      <div class="grid2">
+        <label>Trend filter <select data-k="trendFilter">
+          <option value="none">None</option><option value="basisRising">Donchian basis rising</option><option value="ema">Close above EMA</option></select></label>
+        <label id="stTrendLbRow">Basis vs N candles ago <input type="number" data-k="trendLookback" min="1" max="1000" step="1"></label>
+        <label id="stEmaRow">EMA length <input type="number" data-k="emaLen" min="2" max="1000" step="1"></label>
+      </div>
       <hr>
       <div class="grid2">
         <label>Initial capital ₹ <input type="number" data-k="capital" min="1000" step="1000"></label>
@@ -99,7 +105,10 @@
         <label>Slippage % / side <input type="number" data-k="slippagePct" min="0" max="5" step="0.01"></label>
         <label>Backtest from <input type="date" data-k="from"></label>
         <label>Backtest to <input type="date" data-k="to"></label>
+        <label>In/out-of-sample split <input type="date" data-k="splitDate"></label>
+        <span class="split-btns"><button class="btn" type="button" id="stSplit70">70 / 30</button><button class="btn" type="button" id="stSplitOff">No split</button></span>
       </div>
+      <p class="fine">Tune settings while watching the <b>in-sample</b> column only, then check <b>out-of-sample</b>: a real edge should hold up on data it was not tuned on.</p>
       <p class="fine">Empty dates = all loaded data. To test more history, load a longer range (e.g. Max) on the chart. Candles before “from” are used only to warm up the Donchian.</p>
       <button class="btn" id="stReset">Restore defaults</button>
     </div>
@@ -151,6 +160,7 @@
   </div>
   <p id="btMeta" class="fine"></p>
   <div id="btCards" class="bt-cards"></div>
+  <div id="btSplitBox" class="bt-box" hidden><h3>In-sample vs out-of-sample</h3><div id="btSplit" class="table-wrap"></div></div>
   <div class="bt-grid">
     <div class="bt-box"><h3>Equity curve</h3><div id="btEquity" class="bt-chart"></div></div>
     <div class="bt-box"><h3>Drawdown %</h3><div id="btDrawdown" class="bt-chart"></div></div>
@@ -172,8 +182,8 @@
   <div class="method-grid">
     <div><h3>Rebasing</h3><p>Each stock’s close is divided by its close on the first common candle of the selected range and multiplied by 100. A line at 112 means +12% since the start. This compares percentage performance; it is not a z‑score.</p></div>
     <div><h3>Weight normalization</h3><p>Basket view: <code>w<sub>i</sub> = nifty_w<sub>i</sub> / Σ selected nifty_w</code>, so selected weights sum to 100%. Each period’s basket return is <code>Σ w<sub>i</sub> · r<sub>i</sub></code>, chain‑linked from 100 (weights reset every period, i.e. constant‑weight).</p></div>
-    <div><h3>Frozen weight snapshot</h3><p>Weights are the 16 Nov 2026 Nifty 50 snapshot (12 stocks = 59.17%). Real index weights drift with prices and change at rebalances; this dashboard does not update them.</p></div>
-    <div><h3>Basket vs. partial Nifty contribution</h3><p>Contribution view uses the raw Nifty weights (summing to 59.17%), so <code>Σ nifty_w<sub>i</sub> · r<sub>i</sub></code> estimates how many percentage points these 12 stocks added to Nifty’s return. It is a <strong>partial</strong> view: the other 38 constituents (~40.8%) are excluded, so it is not a Nifty 50 replication.</p></div>
+    <div><h3>Frozen weight snapshot</h3><p>Weights are the 16 Nov 2026 Nifty 50 snapshot (HDFC Bank 10.71% + ICICI Bank 9.72% + Reliance 7.69% = 28.12%). Real index weights drift with prices and change at rebalances; this dashboard does not update them.</p></div>
+    <div><h3>Basket vs. partial Nifty contribution</h3><p>Contribution view uses the raw Nifty weights (summing to 28.12%), so <code>Σ nifty_w<sub>i</sub> · r<sub>i</sub></code> estimates how many percentage points these 3 stocks added to Nifty’s return. It is a <strong>partial</strong> view: the other 47 constituents (~71.9%) are excluded, so it is not a Nifty 50 replication.</p></div>
     <div><h3>Data &amp; alignment</h3><p>OHLCV from Zerodha Kite Connect historical API, validated (non‑positive or malformed candles dropped). Kite equity history is not dividend‑adjusted. The basket only uses timestamps where every selected stock has a candle; other timestamps are skipped and counted, never filled with a zero return.</p></div>
     <div><h3>Donchian Channel</h3><p>Upper = highest <em>high</em>, Lower = lowest <em>low</em> of the last N candles of the selected timeframe, including the current candle and never later ones (same as TradingView’s <code>ta.highest</code>/<code>ta.lowest</code>). Basis = (Upper + Lower) / 2. No value is drawn until N candles exist. Drawn on the selected stock’s candles, or on the basket’s weighted OHLC, in rebased units.</p></div>
     <div><h3>Fibonacci levels</h3><p>Measured only between Basis (0) and Lower (1): <code>level = basis − (basis − lower) × ratio</code>, recomputed for every candle. Not drawn across the full channel. Indicator only — no signals or trades.</p></div>

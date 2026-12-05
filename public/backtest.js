@@ -58,6 +58,7 @@ const BT = (() => {
     const N = d.candles.length;
     result = Strategy.run(d.candles, cfg, { confirmed: i => i < N - 1 || now >= candleEnd(d.candles[i].t) });
     result.k = d.k; result.synthetic = d.synthetic; result.candles = d.candles;
+    result.split = Strategy.runSplit(d.candles, cfg, { confirmed: i => i < N - 1 || now >= candleEnd(d.candles[i].t) });
     // Overlays only when the chart is showing this instrument's candles; results/dashboard always.
     if (state.type === 'candle' && state.focus === cfg.instrument) drawOverlays(c);
     renderDash();
@@ -161,9 +162,11 @@ const BT = (() => {
   function renderDash() {
     const m = result.metrics, dash = $('#btDash');
     dash.hidden = false;
-    const name = cfg.instrument === 'BASKET' ? 'Top‑12 Basket (synthetic index — not directly tradable)' : cfg.instrument;
+    const name = cfg.instrument === 'BASKET' ? 'Top‑3 Basket (synthetic index — not directly tradable)' : cfg.instrument;
     const span = result.equity.length ? `${day(result.equity[0].t)} → ${day(result.equity[result.equity.length - 1].t)}` : '—';
-    $('#btMeta').innerHTML = `${esc(name)} · ${esc(tfLabel())} · ${span} · Donchian ${cfg.length} · Fib ${cfg.fibRatio} · 1:${cfg.rr} · SL ${esc(slLabel())}` +
+    const trend = { none: '', basisRising: ` · trend: basis rising vs ${cfg.trendLookback} candles ago`, ema: ` · trend: close > EMA ${cfg.emaLen}` }[cfg.trendFilter] || '';
+    $('#btMeta').innerHTML = `${esc(name)} · ${esc(tfLabel())} · ${span} · Donchian ${cfg.length} · Fib ${cfg.fibRatio} · 1:${cfg.rr} · SL ${esc(slLabel())}${trend}` +
+      (result.filtered ? ` · ${result.filtered} crossover(s) blocked by trend filter` : '') +
       ` · costs ${cfg.brokeragePct}% brokerage + ${cfg.slippagePct}% slippage per side` +
       (result.skipped.length ? ` · ${result.skipped.length} signal(s) skipped (${[...new Set(result.skipped.map(s => s.reason))].join(', ')})` : '') +
       (result.open ? ` · <b>1 open position</b> (marked to market, not counted as a trade)` : '');
@@ -182,6 +185,33 @@ const BT = (() => {
     renderBars('#btAnnual', m.annual.map(p => ({ label: p.key, v: p.ret * 100 })), '%');
     renderDistribution();
     renderTrades();
+    renderSplit();
+  }
+
+  // ---------- in-sample / out-of-sample comparison ----------
+  function renderSplit() {
+    const box = $('#btSplitBox');
+    const sp = result.split;
+    if (!sp) { box.hidden = true; return; }
+    box.hidden = false;
+    if (sp.error) { $('#btSplit').innerHTML = `<p class="muted">${esc(sp.error)}</p>`; return; }
+    const span = r => r.equity.length ? `${day(r.equity[0].t)} → ${day(r.equity[r.equity.length - 1].t)}` : 'no candles';
+    const rows = [
+      ['Period', r => span(r)],
+      ['Trades', r => r.metrics.total],
+      ['Total return', r => `<span class="${sgn(r.metrics.totalReturn)}">${pc(r.metrics.totalReturn)}</span>`],
+      ['CAGR', r => `<span class="${sgn(r.metrics.cagr)}">${pc(r.metrics.cagr)}</span>`],
+      ['Win rate', r => r.metrics.winRate == null ? '—' : (r.metrics.winRate * 100).toFixed(1) + '%'],
+      ['Profit factor', r => r.metrics.profitFactor == null ? '—' : r.metrics.profitFactor === Infinity ? '∞' : r.metrics.profitFactor.toFixed(2)],
+      ['Max drawdown', r => `<span class="down">${pc(r.metrics.maxDrawdown)}</span>`],
+      ['Actual R:R', r => r.metrics.actualRR == null ? '—' : '1:' + r.metrics.actualRR.toFixed(2)],
+      ['Signals blocked by trend filter', r => r.filtered],
+    ];
+    const warn = sp.oos.metrics.total < 20 || sp.is.metrics.total < 20
+      ? '<p class="fine">Fewer than 20 trades in a segment — too few to draw conclusions.</p>' : '';
+    $('#btSplit').innerHTML = `<table class="bt-trades"><thead><tr><th></th><th class="num">In-sample (tune here)</th><th class="num">Out-of-sample (verify here)</th></tr></thead><tbody>` +
+      rows.map(([label, f]) => `<tr><td>${label}</td><td class="num">${f(sp.is)}</td><td class="num">${f(sp.oos)}</td></tr>`).join('') +
+      `</tbody></table>${warn}<p class="fine">Each segment is a separate run starting from the same initial capital; the out-of-sample run uses earlier candles only to warm up the indicators.</p>`;
   }
 
   function curveChart(el) {
@@ -268,13 +298,15 @@ const BT = (() => {
     $('#stTf').value = state.interval;
     $('#stSlPctRow').hidden = cfg.slMethod !== 'fixedPct';
     $('#stAtrRow').hidden = cfg.slMethod !== 'atr';
+    $('#stTrendLbRow').hidden = cfg.trendFilter !== 'basisRising';
+    $('#stEmaRow').hidden = cfg.trendFilter !== 'ema';
     $('#stToggle').classList.toggle('active', cfg.enabled);
   }
 
   function rerun() { saveCfg(); afterRender(ctx); }
 
   function init() {
-    $('#stInstrument').innerHTML = `<option value="BASKET">Top‑12 Basket (synthetic)</option>` + STOCKS.map(s => `<option value="${esc(s.sym)}">${esc(s.sym)}</option>`).join('');
+    $('#stInstrument').innerHTML = `<option value="BASKET">Top‑3 Basket (synthetic)</option>` + STOCKS.map(s => `<option value="${esc(s.sym)}">${esc(s.sym)}</option>`).join('');
     $('#stToggle').addEventListener('click', e => { e.stopPropagation(); $('#stPanel').hidden = !$('#stPanel').hidden; $('#indPanel').hidden = true; });
     document.addEventListener('click', e => { if (!$('#stPanel').hidden && !e.target.closest('#stPanel')) $('#stPanel').hidden = true; });
     $('#stPanel').addEventListener('change', e => {
@@ -295,6 +327,16 @@ const BT = (() => {
     });
     $('#stReset').addEventListener('click', () => { const en = cfg.enabled, ins = cfg.instrument; cfg = { ...Strategy.DEFAULTS, enabled: en, instrument: ins }; rerun(); });
     $('#btCsv').addEventListener('click', exportCSV);
+    // 70/30 split of the current backtest window (by candle count), using loaded data.
+    $('#stSplit70').addEventListener('click', e => {
+      e.stopPropagation();
+      if (!ctx || !state.data) return;
+      const cs = instrumentData(ctx).candles.filter(k => (!cfg.from || day(k.t) >= cfg.from) && (!cfg.to || day(k.t) <= cfg.to));
+      if (cs.length < 10) return;
+      cfg.splitDate = day(cs[Math.floor(cs.length * 0.7)].t);
+      rerun();
+    });
+    $('#stSplitOff').addEventListener('click', e => { e.stopPropagation(); cfg.splitDate = ''; rerun(); });
     syncPanel();
   }
 

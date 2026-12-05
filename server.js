@@ -16,9 +16,8 @@ const HOST = process.env.HOST || '127.0.0.1';
 const KITE_API = 'https://api.kite.trade';
 const KITE_LOGIN = 'https://kite.zerodha.com/connect/login';
 
-// NSE trading symbols for the 12 basket constituents.
-const SYMBOLS = ['HDFCBANK', 'ICICIBANK', 'RELIANCE', 'BHARTIARTL', 'LT', 'SBIN',
-  'INFY', 'AXISBANK', 'KOTAKBANK', 'BAJFINANCE', 'M&M', 'ITC'];
+// NSE trading symbols for the 3 basket constituents.
+const SYMBOLS = ['HDFCBANK', 'ICICIBANK', 'RELIANCE'];
 
 // Kite historical API: max days per request for each interval (documented limits).
 const INTERVALS = {

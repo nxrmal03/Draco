@@ -122,3 +122,42 @@ test('6,000 candles backtest is fast', () => {
   // no overlapping positions
   for (let i = 1; i < r.trades.length; i++) assert.ok(r.trades[i].entryIdx >= r.trades[i - 1].exitIdx);
 });
+
+test('EMA matches TradingView-style ema seeded with SMA', () => {
+  const c = [10, 11, 12, 13].map((v, i) => K(i, v, v, v, v));
+  const e = S.ema(c, 2);
+  assert.equal(e[0], null); near(e[1], 10.5);
+  near(e[2], (2 / 3) * 12 + (1 / 3) * 10.5); near(e[3], (2 / 3) * 13 + (1 / 3) * e[2]);
+});
+
+test('trend filter: basisRising blocks the crossover when the channel basis is falling', () => {
+  const c = setup([K(3, 91, 95, 92, 94), K(4, 94, 100, 93.5, 99), K(5, 99, 107, 98, 106)]);
+  // basis at candle 3 = 95, at candle 2 = 100 -> falling
+  const r = S.run(c, { ...base, trendFilter: 'basisRising', trendLookback: 1 });
+  assert.equal(r.trades.length, 0); assert.equal(r.filtered, 1); assert.equal(r.signals, 0);
+  assert.equal(S.run(c, { ...base, trendFilter: 'none' }).trades.length, 1);
+});
+
+test('trend filter: ema requires close above EMA, and no entry before EMA exists', () => {
+  const c = setup([K(3, 91, 95, 92, 94), K(4, 94, 100, 93.5, 99), K(5, 99, 107, 98, 106)]);
+  assert.equal(S.run(c, { ...base, trendFilter: 'ema', emaLen: 10 }).trades.length, 0); // EMA not available yet
+  const r = S.run(c, { ...base, trendFilter: 'ema', emaLen: 3 });
+  // EMA(3) at candle 3: seed SMA(100,91,91)=94 at i=2, then 0.5*94 + 0.5*94 = 94 -> close 94 is NOT > 94
+  assert.equal(r.trades.length, 0); assert.equal(r.filtered, 1);
+});
+
+test('split: IS and OOS are independent runs from the same capital, divided at splitDate', () => {
+  let p = 100, seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const c = [];
+  for (let i = 0; i < 3000; i++) { const o = p; p *= 1 + (rnd() - 0.5) * 0.05; c.push(K(i, o, Math.max(o, p) * 1.01, Math.min(o, p) * 0.99, p)); }
+  const split = new Date((c[2000].t + 19800) * 1000).toISOString().slice(0, 10);
+  const r = S.runSplit(c, { ...S.DEFAULTS, length: 50, splitDate: split });
+  const day = t => new Date((t + 19800) * 1000).toISOString().slice(0, 10);
+  assert.ok(r.is.equity.every(e => day(e.t) < split));
+  assert.ok(r.oos.equity.every(e => day(e.t) >= split));
+  assert.ok(r.oos.trades.every(t => day(t.entryT) >= split));
+  assert.equal(r.is.metrics.initial, S.DEFAULTS.capital); assert.equal(r.oos.metrics.initial, S.DEFAULTS.capital);
+  assert.ok(r.is.trades.length > 0 && r.oos.trades.length > 0);
+  assert.equal(S.runSplit(c, { ...S.DEFAULTS, splitDate: '' }), null);
+  assert.ok(S.runSplit(c, { ...S.DEFAULTS, from: '2030-01-01', splitDate: split }).error);
+});

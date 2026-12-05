@@ -1,6 +1,6 @@
-# Nifty Top‑12 Basket Dashboard
+# Nifty Top‑3 Basket Dashboard
 
-A dark, charting‑platform‑style dashboard that charts a weighted basket of 12 Nifty 50 stocks from **Zerodha Kite Connect** data. Zero npm dependencies (Node ≥ 18). The chart library (lightweight‑charts 4.1.3) loads from unpkg.
+A dark, charting‑platform‑style dashboard that charts a weighted basket of the 3 largest Nifty 50 stocks (HDFC Bank, ICICI Bank, Reliance Industries) from **Zerodha Kite Connect** data. Zero npm dependencies (Node ≥ 18). The chart library (lightweight‑charts 4.1.3) loads from unpkg.
 
 ## Configure credentials
 
@@ -32,7 +32,7 @@ Error states: not configured, disconnected, session expired (`TokenException`), 
 See `public/calc.js` (tested in `test/calc.test.js`, run with `npm test`) and the in‑app Methodology panel:
 - Rebase: `close / close_on_start × 100`.
 - Basket: `w_i = nifty_w_i / Σ selected`. The basket return is `Σ w_i r_i`, chain‑linked from 100.
-- Contribution view: raw Nifty weights (Σ = 59.17%). This is a partial estimate of these stocks' contribution to Nifty's return.
+- Contribution view: raw Nifty weights (Σ = 28.12%). This is a partial estimate of these stocks' contribution to Nifty's return.
 - Alignment: the basket uses only timestamps where every selected stock has a candle. Skipped timestamps are counted in the footer, never filled with a zero return.
 
 Weights are a frozen **16 Nov 2026 snapshot**. You can edit them in the UI; edits are saved in localStorage. Not investment advice.
@@ -45,4 +45,6 @@ Simulation only. It never sends orders to Zerodha. Open **⚑ Strategy**, tick *
 - **Stop-loss:** signal-candle low (default), Donchian lower band, fixed %, or ATR (Wilder). The stop is frozen at entry, and trades with zero or negative risk are skipped. Target = entry + R:R × risk.
 - **Exits:** checked from the candle after entry. If the open gaps through the stop or target, the fill is at the open. If one candle touches both, the stop is assumed to fill first.
 - **Sizing and costs:** quantity = ⌊equity × risk% / risk⌋, capped by cash. Brokerage and slippage are charged on both entry and exit. A position still open at the end of the window is marked to market and not counted as a trade.
+- **Trend filter (optional):** *Donchian basis rising* (basis now > basis N candles ago) or *close above EMA(N)*. It is evaluated at the signal candle using past data only, and blocked crossovers are counted.
+- **In-sample / out-of-sample:** set a split date (or click **70 / 30**). The two segments run independently from the same capital, and the dashboard compares them side by side. Tune on in-sample only, then judge on out-of-sample.
 - **Not implemented:** trailing stop-loss and live order execution.

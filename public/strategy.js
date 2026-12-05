@@ -23,6 +23,10 @@
     slippagePct: 0.05,    // % adverse price move on entry and exit fills
     from: '',             // backtest window (YYYY-MM-DD, IST); empty = all loaded data
     to: '',
+    trendFilter: 'none',  // none | basisRising | ema — entries only when the trend condition holds at the signal candle
+    trendLookback: 20,    // basisRising: basis now > basis N candles ago
+    emaLen: 200,          // ema: signal close > EMA(emaLen)
+    splitDate: '',        // in-sample < splitDate <= out-of-sample (YYYY-MM-DD); empty = no split
   };
 
   /** Wilder ATR, same as TradingView ta.atr (RMA seeded with SMA). null until n true ranges exist. */
@@ -34,6 +38,19 @@
       const tr = i === 0 ? k.h - k.l : Math.max(k.h - k.l, Math.abs(k.h - candles[i - 1].c), Math.abs(k.l - candles[i - 1].c));
       if (i < n) { sum += tr; if (i === n - 1) { prev = sum / n; out[i] = prev; } }
       else { prev = (prev * (n - 1) + tr) / n; out[i] = prev; }
+    }
+    return out;
+  }
+
+  /** EMA like TradingView ta.ema (alpha = 2/(n+1)), seeded with the SMA of the first n closes; null before. */
+  function ema(candles, n) {
+    const out = new Array(candles.length).fill(null);
+    const a = 2 / (n + 1);
+    let sum = 0, prev = null;
+    for (let i = 0; i < candles.length; i++) {
+      const c = candles[i].c;
+      if (i < n) { sum += c; if (i === n - 1) { prev = sum / n; out[i] = prev; } }
+      else { prev = a * c + (1 - a) * prev; out[i] = prev; }
     }
     return out;
   }
@@ -53,6 +70,17 @@
     const dc = Calc.donchianSeries(candles, cfg.length);
     const fib = dc.map(p => Calc.fibLevels(p.basis, p.lower, [cfg.fibRatio])[0]);
     const atrs = cfg.slMethod === 'atr' ? atr(candles, cfg.atrLen) : null;
+    const emas = cfg.trendFilter === 'ema' ? ema(candles, cfg.emaLen) : null;
+    // Trend condition at candle i, using only candles <= i. Unknown (not enough history) = no entry.
+    const trendOk = i => {
+      if (cfg.trendFilter === 'basisRising') {
+        const j = i - cfg.trendLookback;
+        return j >= 0 && dc[i].basis != null && dc[j].basis != null && dc[i].basis > dc[j].basis;
+      }
+      if (cfg.trendFilter === 'ema') return emas[i] != null && candles[i].c > emas[i];
+      return true;
+    };
+    let filtered = 0;
     const slip = cfg.slippagePct / 100, brk = cfg.brokeragePct / 100;
     const inWindow = i => {
       const d = istDay(candles[i].t);
@@ -101,7 +129,8 @@
       // ---- entries: confirmed bullish crossover of close over the dynamic fib level ----
       if (!pos && win && i > 0 && confirmed(i) && fib[i] != null && fib[i - 1] != null) {
         const prevC = candles[i - 1].c;
-        if (prevC <= fib[i - 1] && k.c > fib[i]) {
+        if (prevC <= fib[i - 1] && k.c > fib[i] && !trendOk(i)) filtered++;
+        else if (prevC <= fib[i - 1] && k.c > fib[i]) {
           signals++;
           const entry = k.c * (1 + slip);
           let stop;
@@ -137,7 +166,23 @@
     const open = pos && lastIdx != null
       ? { ...pos, markT: candles[lastIdx].t, markPrice: candles[lastIdx].c, unrealized: candles[lastIdx].c * pos.qty - pos.costBasis }
       : null;
-    return { trades, equity, skipped, signals, fib, dc, open, metrics: metrics(trades, equity, cfg.capital) };
+    return { trades, equity, skipped, signals, filtered, fib, dc, open, metrics: metrics(trades, equity, cfg.capital) };
+  }
+
+  const prevDay = d => new Date(Date.parse(d + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10);
+
+  /**
+   * In-sample / out-of-sample split. Two independent runs, each starting from the initial capital:
+   * IS = [from, splitDate - 1 day], OOS = [splitDate, to]. The OOS run may use candles before
+   * splitDate only to warm up indicators (past data, so no look-ahead); it can't open a trade there.
+   */
+  function runSplit(candles, cfg, opts) {
+    cfg = { ...DEFAULTS, ...cfg };
+    if (!cfg.splitDate) return null;
+    if ((cfg.from && cfg.splitDate <= cfg.from) || (cfg.to && cfg.splitDate > cfg.to)) return { error: 'Split date must be inside the backtest window.' };
+    const is = run(candles, { ...cfg, to: prevDay(cfg.splitDate) }, opts);
+    const oos = run(candles, { ...cfg, from: cfg.splitDate }, opts);
+    return { is, oos };
   }
 
   function metrics(trades, equity, capital) {
@@ -188,5 +233,5 @@
     return [CSV_COLS, ...rows].map(r => r.map(q).join(',')).join('\n');
   }
 
-  return { DEFAULTS, run, atr, metrics, periodReturns, toCSV };
+  return { DEFAULTS, run, runSplit, atr, ema, metrics, periodReturns, toCSV };
 });

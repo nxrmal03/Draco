@@ -133,3 +133,5 @@ table#wtable { width: 100%; border-collapse: collapse; }
 .bt-trades th { position: sticky; top: 0; background: var(--panel2); color: var(--muted); font-weight: 500; text-align: left; padding: 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .bt-trades td { padding: 5px 6px; border-bottom: 1px solid #1a2130; white-space: nowrap; }
 @media (max-width: 640px) { .bt-dash { margin: 12px; padding: 10px; } .grid2 { grid-template-columns: 1fr; } }
+.split-btns { display: flex; gap: 6px; align-items: flex-end; }
+.st-panel label[hidden] { display: none; }
