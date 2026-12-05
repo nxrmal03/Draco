@@ -78,7 +78,25 @@
     return pts;
   }
 
+  /**
+   * Donchian channel over the last n candles (inclusive of the current one).
+   * points: [{t, h, l}] — returns [{t, upper, lower, middle}] starting at the n-th point.
+   */
+  function donchian(points, n) {
+    const out = [];
+    if (!(n >= 1)) return out;
+    for (let i = n - 1; i < points.length; i++) {
+      let hi = -Infinity, lo = Infinity;
+      for (let j = i - n + 1; j <= i; j++) {
+        if (points[j].h > hi) hi = points[j].h;
+        if (points[j].l < lo) lo = points[j].l;
+      }
+      out.push({ t: points[i].t, upper: hi, lower: lo, middle: (hi + lo) / 2 });
+    }
+    return out;
+  }
+
   function zeros(symbols) { const o = {}; for (const s of symbols) o[s] = 0; return o; }
 
-  return { align, rebase, normalize, chainIndex };
+  return { align, rebase, normalize, chainIndex, donchian };
 });

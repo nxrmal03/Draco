@@ -25,7 +25,9 @@ const state = {
   on: load('on', Object.fromEntries(STOCKS.map(s => [s.sym, true]))),
   weights: load('weights', { ...SNAPSHOT }),
   data: null, quotes: {}, connected: false,
+  dc: load('dc', { on: false, len: 20 }),
 };
+const DC_COLOR = '#2fb5c9';
 
 function load(k, d) { try { const v = JSON.parse(localStorage.getItem('nb.' + k)); return v && typeof v === 'object' ? { ...d, ...v } : d; } catch { return d; } }
 function save(k, v) { try { localStorage.setItem('nb.' + k, JSON.stringify(v)); } catch { /* ignore */ } }
@@ -115,10 +117,37 @@ function render() {
       seriesRefs.BASKET = s;
     }
   }
+  addDonchian(c);
   chart.timeScale().fitContent();
   renderTable(c);
   renderNotes(c);
   window.__last = c;
+}
+
+// Donchian channel: on the candle series (its highs/lows) in candle view,
+// or on the basket line (closes) in line view.
+function donchianSource(c) {
+  if (state.type === 'candle' && state.focus !== 'BASKET') {
+    return { label: state.focus, pts: (c.rebased[state.focus] || []).map(p => ({ t: p.t, h: p.h, l: p.l })) };
+  }
+  if (state.type === 'candle') return { label: 'Basket', pts: c.index.map(p => ({ t: p.t, h: p.h, l: p.l })) };
+  return { label: 'Basket (closes)', pts: c.index.map(p => ({ t: p.t, h: p.value, l: p.value })) };
+}
+function addDonchian(c) {
+  window.__dc = null;
+  if (!state.dc.on) return;
+  const src = donchianSource(c);
+  const dc = Calc.donchian(src.pts, state.dc.len);
+  window.__dc = { label: src.label, byT: new Map(dc.map(p => [p.t, p])) };
+  if (!dc.length) return;
+  const base = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false };
+  const up = chart.addLineSeries({ ...base, color: DC_COLOR, lineWidth: 1 });
+  const lo = chart.addLineSeries({ ...base, color: DC_COLOR, lineWidth: 1 });
+  const mid = chart.addLineSeries({ ...base, color: DC_COLOR, lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed });
+  up.setData(dc.map(p => ({ time: ist(p.t), value: p.upper })));
+  lo.setData(dc.map(p => ({ time: ist(p.t), value: p.lower })));
+  mid.setData(dc.map(p => ({ time: ist(p.t), value: p.middle })));
+  Object.assign(seriesRefs, { DC_UP: up, DC_LO: lo, DC_MID: mid });
 }
 
 function candleOpts() {
@@ -135,6 +164,7 @@ function addVolume(raw) {
 
 function renderLegend() {
   const items = [`<label class="on"><span class="sw" style="background:${BASKET_COLOR};height:4px"></span>${state.view === 'basket' ? 'Basket' : 'Partial Nifty contrib.'}</label>`];
+  if (state.dc.on) items.push(`<label class="on"><span class="sw" style="background:${DC_COLOR}"></span>Donchian ${state.dc.len}</label>`);
   for (const s of STOCKS) {
     items.push(`<label class="${state.on[s.sym] ? 'on' : ''}"><input type="checkbox" data-sym="${esc(s.sym)}" ${state.on[s.sym] ? 'checked' : ''}><span class="sw" style="background:${s.color}"></span>${esc(s.sym)}</label>`);
   }
@@ -203,6 +233,8 @@ chart.subscribeCrosshairMove(param => {
   } else {
     rows.push(`<tr><td colspan="5" class="muted">Basket: no aligned candle at this time</td></tr>`);
   }
+  const dcp = window.__dc && window.__dc.byT.get(t);
+  if (dcp) rows.push(`<tr><td><span style="color:${DC_COLOR}">▬</span> DC ${state.dc.len} · ${esc(window.__dc.label)}</td><td class="num" colspan="4">U ${dcp.upper.toFixed(2)} · M ${dcp.middle.toFixed(2)} · L ${dcp.lower.toFixed(2)}</td></tr>`);
   for (const st of STOCKS) {
     if (!state.on[st.sym]) continue;
     const p = (c.rebased[st.sym] || []).find(x => x.t === t);
@@ -302,6 +334,14 @@ segs('range', v => { setRange(Number(v)); if (state.connected) loadData(); });
 segs('type', v => { state.type = v; $('#focusSel').hidden = v !== 'candle'; render(); });
 $('#focusSel').innerHTML = `<option value="BASKET">Basket (approx.)</option>` + STOCKS.map(s => `<option value="${esc(s.sym)}">${esc(s.sym)}</option>`).join('');
 $('#focusSel').addEventListener('change', e => { state.focus = e.target.value; render(); });
+$('#dcOn').checked = state.dc.on;
+$('#dcLen').value = state.dc.len;
+$('#dcOn').addEventListener('change', e => { state.dc.on = e.target.checked; save('dc', state.dc); render(); });
+$('#dcLen').addEventListener('change', e => {
+  const n = Math.round(Number(e.target.value));
+  state.dc.len = Number.isFinite(n) ? Math.min(500, Math.max(2, n)) : 20;
+  e.target.value = state.dc.len; save('dc', state.dc); render();
+});
 $('#applyRange').addEventListener('click', () => { document.querySelectorAll('[data-range]').forEach(x => x.classList.remove('active')); loadData(); });
 
 document.addEventListener('change', e => {

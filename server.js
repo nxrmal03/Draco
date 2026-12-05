@@ -155,6 +155,7 @@ function status() {
 function login(res) {
   if (!API_KEY || !API_SECRET) return sendJson(res, 500, { error: { code: 'NOT_CONFIGURED', message: 'Set KITE_API_KEY and KITE_API_SECRET in .env' } });
   oauthState = crypto.randomBytes(16).toString('hex');
+  console.log('[auth] redirecting to Kite login');
   // Kite echoes redirect_params back to the redirect URL; used as CSRF state.
   const q = new URLSearchParams({ v: '3', api_key: API_KEY, redirect_params: `state=${oauthState}` });
   res.writeHead(302, { Location: `${KITE_LOGIN}?${q}` }).end();
@@ -163,6 +164,7 @@ function login(res) {
 async function callback(url, res) {
   const requestToken = url.searchParams.get('request_token');
   const state = url.searchParams.get('state');
+  console.log(`[auth] callback status=${url.searchParams.get('status')} hasToken=${Boolean(requestToken)} stateOk=${Boolean(oauthState) && state === oauthState}`);
   if (url.searchParams.get('status') !== 'success' || !requestToken) return redirectHome(res, 'login_failed');
   if (!oauthState || state !== oauthState) return redirectHome(res, 'bad_state');
   oauthState = null;
@@ -173,7 +175,11 @@ async function callback(url, res) {
     body: new URLSearchParams({ api_key: API_KEY, request_token: requestToken, checksum }),
   });
   const json = await r.json().catch(() => null);
-  if (!r.ok || !json?.data?.access_token) return redirectHome(res, 'session_failed');
+  if (!r.ok || !json?.data?.access_token) {
+    console.log(`[auth] session/token failed: HTTP ${r.status} ${json?.error_type || ''} ${json?.message || ''}`);
+    return redirectHome(res, 'session_failed');
+  }
+  console.log('[auth] connected');
   session = { accessToken: json.data.access_token, userId: json.data.user_id, loginTime: json.data.login_time };
   redirectHome(res, 'connected');
 }

@@ -41,3 +41,13 @@ test('contribution view sums raw weights', () => {
   const pts = C.chainIndex(al, ['A'], { A: 0.1071 });
   assert.ok(Math.abs(pts[1].ret - 0.01071) < 1e-12);
 });
+
+test('donchian channel uses rolling high/low', () => {
+  const pts = [{ t: 1, h: 10, l: 5 }, { t: 2, h: 12, l: 7 }, { t: 3, h: 9, l: 4 }, { t: 4, h: 8, l: 6 }];
+  const dc = C.donchian(pts, 3);
+  assert.deepEqual(dc, [
+    { t: 3, upper: 12, lower: 4, middle: 8 },
+    { t: 4, upper: 12, lower: 4, middle: 8 },
+  ]);
+  assert.deepEqual(C.donchian(pts, 5), []);
+});
