@@ -4,7 +4,7 @@
 'use strict';
 
 const NB = (() => {
-  const COLOR = '#e6e9ef';
+  const COLOR = '#ff4d5a'; // red
   const KEY = 'nb.bench';
   let cfg = { window: 20, threshold: 5 };
   try { cfg = { ...cfg, ...(JSON.parse(localStorage.getItem(KEY)) || {}) }; } catch { /* ignore */ }
@@ -111,7 +111,7 @@ const NB = (() => {
       }),
       (() => {
         const rel = cmp.basketRet == null ? null : (cmp.basketRet - cmp.niftyRet) * 100;
-        return `<tr class="combo"><td><span class="sw" style="background:#fff"></span> Top‑3 combined</td><td class="num">—</td><td class="num">${b ? f2(b.value) : '—'}</td>
+        return `<tr class="combo"><td><span class="sw" style="background:#00d47e"></span> Top‑3 combined</td><td class="num">—</td><td class="num">${b ? f2(b.value) : '—'}</td>
           <td class="num ${sgn(cmp.basketRet)}">${pc(cmp.basketRet)}</td><td class="num ${sgn(rel)}">${pp(rel)}</td><td class="num">${f2(cmp.basketCorr)}</td></tr>`;
       })(),
     ];

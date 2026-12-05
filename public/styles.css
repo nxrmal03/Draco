@@ -136,7 +136,7 @@ table#wtable { width: 100%; border-collapse: collapse; }
 .split-btns { display: flex; gap: 6px; align-items: flex-end; }
 .st-panel label[hidden] { display: none; }
 /* NIFTY benchmark */
-.legend .sw.dashed { background: repeating-linear-gradient(90deg, #e6e9ef 0 4px, transparent 4px 7px); height: 3px; width: 16px; }
+.legend .sw.dashed { background: repeating-linear-gradient(90deg, #ff4d5a 0 4px, transparent 4px 7px); height: 3px; width: 16px; }
 .cmp-ctrl { display: flex; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
 .cmp-ctrl label { display: inline-flex; align-items: center; gap: 6px; }
 .cmp-ctrl input { width: 64px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; font: inherit; }

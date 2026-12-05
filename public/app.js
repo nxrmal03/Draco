@@ -7,7 +7,7 @@ const STOCKS = [
   { sym: 'RELIANCE', name: 'Reliance Industries', w: 7.69, color: '#36c2a8' },
 ];
 const SNAPSHOT = Object.fromEntries(STOCKS.map(s => [s.sym, s.w]));
-const BASKET_COLOR = '#ffffff';
+const BASKET_COLOR = '#00d47e'; // green
 // Calendar-day caps per interval. Daily/weekly allow ~25 years (> 6,000 daily candles); the server chunks requests.
 const MAX_DAYS = { '5minute': 100, '15minute': 200, '60minute': 400, day: 9200, week: 9200 };
 
