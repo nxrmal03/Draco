@@ -131,3 +131,23 @@ test('Calc.ema seeds with SMA and follows TradingView recursion', () => {
   assert.equal(e[0], null); assert.equal(e[1], 10.5);
   assert.ok(Math.abs(e[2] - ((2 / 3) * 12 + (1 / 3) * 10.5)) < 1e-12);
 });
+
+test('relVolume uses only previous candles as the baseline', () => {
+  const r = C.relVolume([100, 100, 100, 300, 100], 3);
+  assert.deepEqual(r.slice(0, 3), [null, null, null]);
+  assert.equal(r[3], 3);                       // 300 / avg(100,100,100)
+  assert.ok(Math.abs(r[4] - 100 / ((100 + 100 + 300) / 3)) < 1e-12);
+  assert.equal(C.relVolume([0, 0, 5], 2)[2], null);      // zero baseline
+  assert.equal(C.relVolume([1, NaN, 1, 1, 1], 2)[2], null); // missing volume in the window
+  assert.equal(C.relVolume([1, NaN, 1, 1, 1], 2)[4], 1);    // recovers once it leaves the window
+});
+
+test('basketVolume weights each stock RVOL and sums turnover on common timestamps', () => {
+  const k = (t, c, v) => ({ t, o: c, h: c, l: c, c, v });
+  const series = { A: [k(1, 10, 100), k(2, 10, 100), k(3, 10, 200)], B: [k(1, 20, 50), k(2, 20, 50), k(3, 20, 50)] };
+  const al = C.align(series, ['A', 'B']);
+  const bv = C.basketVolume(series, al, ['A', 'B'], { A: 0.75, B: 0.25 }, 2);
+  assert.equal(bv[1].rvol, null);
+  assert.ok(Math.abs(bv[2].rvol - (0.75 * 2 + 0.25 * 1)) < 1e-12);
+  assert.equal(bv[2].turnover, 10 * 200 + 20 * 50);
+});

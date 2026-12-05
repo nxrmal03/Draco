@@ -26,6 +26,9 @@
     trendFilter: 'none',  // none | basisRising | ema — entries only when the trend condition holds at the signal candle
     trendLookback: 20,    // basisRising: basis now > basis N candles ago
     emaLen: 200,          // ema: signal close > EMA(emaLen)
+    volConfirm: false,    // entries only when relative volume at the signal candle >= volMult
+    volLen: 20,           // RVOL baseline: average volume of the previous volLen candles
+    volMult: 1.5,
     splitDate: '',        // in-sample < splitDate <= out-of-sample (YYYY-MM-DD); empty = no split
   };
 
@@ -52,6 +55,7 @@
    * Run the backtest.
    * candles: [{t,o,h,l,c}] sorted, actual OHLC of ONE instrument.
    * opts.confirmed(i) -> boolean: whether candle i has closed (default: all closed).
+   * opts.rvol: optional relative-volume array aligned with candles (e.g. basket RVOL); default = Calc.relVolume of candle volumes.
    * Returns { trades, equity:[{t,value}], skipped, signals, fib:[], metrics, open }.
    */
   function run(candles, cfg, opts = {}) {
@@ -71,7 +75,9 @@
       if (cfg.trendFilter === 'ema') return emas[i] != null && candles[i].c > emas[i];
       return true;
     };
-    let filtered = 0;
+    let filtered = 0, volFiltered = 0;
+    const rv = cfg.volConfirm ? (opts.rvol || Calc.relVolume(candles.map(k => k.v), cfg.volLen)) : null;
+    const volOk = i => !rv || (rv[i] != null && rv[i] >= cfg.volMult); // unknown RVOL = no entry
     const slip = cfg.slippagePct / 100, brk = cfg.brokeragePct / 100;
     const inWindow = i => {
       const d = istDay(candles[i].t);
@@ -120,7 +126,9 @@
       // ---- entries: confirmed bullish crossover of close over the dynamic fib level ----
       if (!pos && win && i > 0 && confirmed(i) && fib[i] != null && fib[i - 1] != null) {
         const prevC = candles[i - 1].c;
-        if (prevC <= fib[i - 1] && k.c > fib[i] && !trendOk(i)) filtered++;
+        const cross = prevC <= fib[i - 1] && k.c > fib[i];
+        if (cross && !trendOk(i)) filtered++;
+        else if (cross && !volOk(i)) volFiltered++;
         else if (prevC <= fib[i - 1] && k.c > fib[i]) {
           signals++;
           const entry = k.c * (1 + slip);
@@ -157,7 +165,7 @@
     const open = pos && lastIdx != null
       ? { ...pos, markT: candles[lastIdx].t, markPrice: candles[lastIdx].c, unrealized: candles[lastIdx].c * pos.qty - pos.costBasis }
       : null;
-    return { trades, equity, skipped, signals, filtered, fib, dc, open, metrics: metrics(trades, equity, cfg.capital) };
+    return { trades, equity, skipped, signals, filtered, volFiltered, fib, dc, open, metrics: metrics(trades, equity, cfg.capital) };
   }
 
   const prevDay = d => new Date(Date.parse(d + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10);

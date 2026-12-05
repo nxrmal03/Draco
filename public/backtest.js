@@ -36,7 +36,8 @@ const BT = (() => {
   // ---------- instrument data (actual OHLC, not rebased) ----------
   function instrumentData(c) {
     if (cfg.instrument === 'BASKET') {
-      return { candles: c.index.map(p => ({ t: p.t, o: p.o, h: p.h, l: p.l, c: p.value })), k: 1, synthetic: true };
+      const rvol = cfg.volConfirm ? Calc.basketVolume(state.data.series, c.aligned, c.selected, Calc.normalize(state.weights, c.selected), cfg.volLen).map(p => p.rvol) : undefined;
+      return { candles: c.index.map(p => ({ t: p.t, o: p.o, h: p.h, l: p.l, c: p.value })), k: 1, synthetic: true, rvol };
     }
     const raw = (state.data.series[cfg.instrument] || []);
     const startBar = raw.find(x => x.t >= c.startT);
@@ -56,9 +57,9 @@ const BT = (() => {
     if (!d.candles.length) { $('#btDash').hidden = true; return; }
     const now = Date.now() / 1000;
     const N = d.candles.length;
-    result = Strategy.run(d.candles, cfg, { confirmed: i => i < N - 1 || now >= candleEnd(d.candles[i].t) });
+    result = Strategy.run(d.candles, cfg, { rvol: d.rvol, confirmed: i => i < N - 1 || now >= candleEnd(d.candles[i].t) });
     result.k = d.k; result.synthetic = d.synthetic; result.candles = d.candles;
-    result.split = Strategy.runSplit(d.candles, cfg, { confirmed: i => i < N - 1 || now >= candleEnd(d.candles[i].t) });
+    result.split = Strategy.runSplit(d.candles, cfg, { rvol: d.rvol, confirmed: i => i < N - 1 || now >= candleEnd(d.candles[i].t) });
     // Overlays only when the chart is showing this instrument's candles; results/dashboard always.
     if (state.type === 'candle' && state.focus === cfg.instrument) drawOverlays(c);
     renderDash();
@@ -167,6 +168,7 @@ const BT = (() => {
     const trend = { none: '', basisRising: ` · trend: basis rising vs ${cfg.trendLookback} candles ago`, ema: ` · trend: close > EMA ${cfg.emaLen}` }[cfg.trendFilter] || '';
     $('#btMeta').innerHTML = `${esc(name)} · ${esc(tfLabel())} · ${span} · Donchian ${cfg.length} · Fib ${cfg.fibRatio} · 1:${cfg.rr} · SL ${esc(slLabel())}${trend}` +
       (result.filtered ? ` · ${result.filtered} crossover(s) blocked by trend filter` : '') +
+      (cfg.volConfirm ? ` · volume: RVOL ${cfg.volLen} ≥ ${cfg.volMult}×${result.volFiltered ? ` (${result.volFiltered} crossover(s) blocked)` : ''}` : '') +
       ` · costs ${cfg.brokeragePct}% brokerage + ${cfg.slippagePct}% slippage per side` +
       (result.skipped.length ? ` · ${result.skipped.length} signal(s) skipped (${[...new Set(result.skipped.map(s => s.reason))].join(', ')})` : '') +
       (result.open ? ` · <b>1 open position</b> (marked to market, not counted as a trade)` : '');
@@ -206,6 +208,7 @@ const BT = (() => {
       ['Max drawdown', r => `<span class="down">${pc(r.metrics.maxDrawdown)}</span>`],
       ['Actual R:R', r => r.metrics.actualRR == null ? '—' : '1:' + r.metrics.actualRR.toFixed(2)],
       ['Signals blocked by trend filter', r => r.filtered],
+      ['Signals blocked by volume filter', r => r.volFiltered],
     ];
     const warn = sp.oos.metrics.total < 20 || sp.is.metrics.total < 20
       ? '<p class="fine">Fewer than 20 trades in a segment — too few to draw conclusions.</p>' : '';
@@ -300,6 +303,7 @@ const BT = (() => {
     $('#stAtrRow').hidden = cfg.slMethod !== 'atr';
     $('#stTrendLbRow').hidden = cfg.trendFilter !== 'basisRising';
     $('#stEmaRow').hidden = cfg.trendFilter !== 'ema';
+    $('#stVolRow').hidden = !cfg.volConfirm;
     $('#stToggle').classList.toggle('active', cfg.enabled);
   }
 

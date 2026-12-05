@@ -97,6 +97,10 @@
         <label id="stTrendLbRow">Basis vs N candles ago <input type="number" data-k="trendLookback" min="1" max="1000" step="1"></label>
         <label id="stEmaRow">EMA length <input type="number" data-k="emaLen" min="2" max="1000" step="1"></label>
       </div>
+      <div class="grid2">
+        <label title="Take a crossover only if relative volume at the signal candle is at least the multiplier. Basket uses weighted basket RVOL."><input type="checkbox" data-k="volConfirm"> Volume confirmation</label>
+        <label id="stVolRow">RVOL <input type="number" data-k="volLen" min="2" max="500" step="1" aria-label="RVOL length"> × <input type="number" data-k="volMult" min="0.5" max="10" step="0.1" aria-label="RVOL multiplier"></label>
+      </div>
       <hr>
       <div class="grid2">
         <label>Initial capital ₹ <input type="number" data-k="capital" min="1000" step="1000"></label>
@@ -230,7 +234,8 @@
     <div><h3>NIFTY 50 benchmark</h3><p>The actual NIFTY 50 index from Kite (not an ETF or proxy) is rebased to 100 at the same start candle as the basket and drawn as one solid red line next to the single basket line. The stock checkboxes choose which stocks are in the basket. Correlations use period returns on common timestamps. Divergence = basket − NIFTY, in rebased points (= difference in cumulative % return since the start).</p></div>
     <div><h3>Donchian Channel</h3><p>Upper = highest <em>high</em>, Lower = lowest <em>low</em> of the last N candles of the selected timeframe, including the current candle and never later ones (same as TradingView’s <code>ta.highest</code>/<code>ta.lowest</code>). Basis = (Upper + Lower) / 2. No value is drawn until N candles exist. Drawn on the selected stock’s candles, or on the basket’s weighted OHLC, in rebased units.</p></div>
     <div><h3>Fibonacci levels</h3><p>Measured only between Basis (0) and Lower (1): <code>level = basis − (basis − lower) × ratio</code>, recomputed for every candle. Not drawn across the full channel. Indicator only — no signals or trades.</p></div>
-    <div><h3>Candles</h3><p>Basket candles are approximate: weighted open/high/low assume all highs and lows coincide. Volume is shown only for a single stock; a basket volume would be meaningless.</p></div>
+    <div><h3>Candles</h3><p>Basket candles are approximate: weighted open/high/low assume all highs and lows coincide. Raw volumes of different stocks can't be added, so basket volume uses relative volume (RVOL).</p></div>
+    <div><h3>Volume confirmation</h3><p>Each stock's RVOL = its candle volume ÷ the average of its previous N candles (current candle excluded). Basket RVOL = weight-averaged stock RVOLs. A candle is <b>volume confirmed</b> when basket RVOL ≥ the multiplier (default 20 candles, 1.5×). Bars show basket turnover (Σ close × volume); bright bars are confirmed, grey are not. NSE index volume is not used.</p></div>
   </div>
   <p class="fine">For information only; not investment advice.</p>
 </details>

@@ -19,6 +19,7 @@ const state = {
   data: null, quotes: {}, connected: false,
   ind: loadInd(),
   ema: load('ema', { on: true, len: 20 }),
+  vol: load('vol', { on: true, len: 20, mult: 1.5 }),
 };
 const EMA_COLOR = '#ffd166';
 
@@ -94,7 +95,9 @@ function compute() {
     : Object.fromEntries(selected.map(s => [s, (Number(state.weights[s]) || 0) / 100]));
   const index = Calc.chainIndex(aligned, selected, w);
   const byT = new Map(index.map(p => [p.t, p]));
-  return { available, selected, aligned, rebased, w, index, byT, startT };
+  // Basket relative volume uses market-cap weights normalised over the selected stocks (both views).
+  const vol = selected.length ? Calc.basketVolume(d.series, aligned, selected, Calc.normalize(state.weights, selected), state.vol.len) : [];
+  return { available, selected, aligned, rebased, w, index, byT, startT, vol };
 }
 
 function render() {
@@ -114,6 +117,7 @@ function render() {
       const s = chart.addCandlestickSeries(candleOpts());
       s.setData(c.index.map(p => ({ time: ist(p.t), open: p.o, high: p.h, low: p.l, close: p.value })));
       seriesRefs.BASKET = s; hostSeries = s;
+      addBasketVolume(c);
     } else {
       const raw = c.rebased[state.focus] || [];
       const s = chart.addCandlestickSeries(candleOpts());
@@ -128,6 +132,7 @@ function render() {
       const s = chart.addLineSeries({ color: BASKET_COLOR, lineWidth: 3, title: basketTitle, priceLineVisible: false });
       s.setData(c.index.map(p => ({ time: ist(p.t), value: p.value })));
       seriesRefs.BASKET = s; hostSeries = s;
+      addBasketVolume(c);
     }
   }
   if (typeof NB !== 'undefined') NB.addOverlay(c);
@@ -138,6 +143,7 @@ function render() {
   renderTable(c);
   renderNotes(c);
   window.__last = c;
+  renderLegend();
   if (typeof BT !== 'undefined') BT.afterRender(c);
 }
 
@@ -195,6 +201,25 @@ function addVolume(raw) {
   })));
 }
 
+// Basket volume: bar height = basket turnover (Σ close × volume, ₹); colour = volume confirmation.
+// Confirmed (basket RVOL ≥ mult) bars are bright green/red by basket direction; others are grey.
+function addBasketVolume(c) {
+  if (!state.vol.on || !c.vol.length) return;
+  volumeSeries = chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: 'vol', lastValueVisible: false, priceLineVisible: false });
+  chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+  volumeSeries.setData(c.vol.map((p, i) => {
+    const up = i === 0 || c.index[i].value >= c.index[i - 1].value;
+    const ok = p.rvol != null && p.rvol >= state.vol.mult;
+    return { time: ist(p.t), value: p.turnover, color: ok ? (up ? 'rgba(34,195,142,.9)' : 'rgba(240,80,90,.9)') : 'rgba(110,122,145,.35)' };
+  }));
+}
+function volReadout(c) {
+  const last = c && c.vol[c.vol.length - 1];
+  if (!state.vol.on || !last) return '';
+  const ok = last.rvol != null && last.rvol >= state.vol.mult;
+  return ` <span class="muted">RVOL</span> <b class="${ok ? 'up' : ''}">${last.rvol == null ? '—' : last.rvol.toFixed(2) + '×'}</b>`;
+}
+
 function renderLegend() {
   const nOn = state.on.NIFTY !== false;
   const members = STOCKS.filter(st => state.on[st.sym]).length;
@@ -202,6 +227,7 @@ function renderLegend() {
     `<label class="on"><span class="sw" style="background:${BASKET_COLOR};height:4px"></span>${state.view === 'basket' ? `Basket (${members} stock${members === 1 ? '' : 's'})` : 'Partial Nifty contrib.'}</label>`,
     `<label class="${nOn ? 'on' : ''}" title="Actual NIFTY 50 index, rebased to 100 like the basket"><input type="checkbox" data-sym="NIFTY" ${nOn ? 'checked' : ''}><span class="sw dashed"></span>NIFTY 50</label>`,
     `<label class="${state.ema.on ? 'on' : ''}" title="Exponential moving average of the basket (or of the selected stock in candle view)"><input type="checkbox" id="emaOn" ${state.ema.on ? 'checked' : ''}><span class="sw" style="background:${EMA_COLOR}"></span>EMA</label><input type="number" id="emaLen" class="ema-len" min="2" max="1000" step="1" value="${state.ema.len}" aria-label="EMA length">`,
+    `<label class="${state.vol.on ? 'on' : ''}" title="Basket volume bars (turnover). Bright = volume confirmed: weighted relative volume ≥ the multiplier vs its own previous-N average"><input type="checkbox" id="volOn" ${state.vol.on ? 'checked' : ''}><span class="sw" style="background:#22c38e"></span>Vol confirm</label><input type="number" id="volLen" class="ema-len" min="2" max="500" step="1" value="${state.vol.len}" aria-label="Relative volume length" title="RVOL lookback (candles)"><input type="number" id="volMult" class="ema-len" min="0.5" max="10" step="0.1" value="${state.vol.mult}" aria-label="Volume confirmation multiplier" title="Confirmed when RVOL ≥ this">${volReadout(window.__last)}`,
     '<span class="legend-sep">Basket includes:</span>',
   ];
   for (const s of STOCKS) {
@@ -413,6 +439,13 @@ document.addEventListener('change', e => {
   if (e.target.id === 'emaLen') {
     const n = Math.round(Number(e.target.value));
     if (Number.isFinite(n) && n >= 2 && n <= 1000) { state.ema.len = n; save('ema', state.ema); render(); } else e.target.value = state.ema.len;
+    return;
+  }
+  if (e.target.id === 'volOn') { state.vol.on = e.target.checked; save('vol', state.vol); render(); return; }
+  if (e.target.id === 'volLen' || e.target.id === 'volMult') {
+    const isLen = e.target.id === 'volLen', n = isLen ? Math.round(Number(e.target.value)) : Number(e.target.value);
+    const ok = Number.isFinite(n) && (isLen ? n >= 2 && n <= 500 : n >= 0.5 && n <= 10);
+    if (ok) { state.vol[isLen ? 'len' : 'mult'] = n; save('vol', state.vol); render(); } else e.target.value = state.vol[isLen ? 'len' : 'mult'];
     return;
   }
   const sym = e.target.dataset?.sym;

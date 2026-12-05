@@ -210,7 +210,50 @@
     return out;
   }
 
+  /**
+   * Relative volume: v[i] / average(v[i-n .. i-1]). The average uses the n PREVIOUS candles only
+   * (the current candle is not in its own baseline). null until n prior candles exist, or when
+   * volume is missing / the baseline is zero.
+   */
+  function relVolume(vols, n) {
+    const out = new Array(vols.length).fill(null);
+    let sum = 0, bad = 0;
+    const ok = v => Number.isFinite(v) && v >= 0;
+    for (let i = 0; i < vols.length; i++) {
+      if (i >= n) {
+        const avg = sum / n;
+        out[i] = bad === 0 && avg > 0 && ok(vols[i]) ? vols[i] / avg : null;
+        const old = vols[i - n]; if (ok(old)) sum -= old; else bad--;
+      }
+      if (ok(vols[i])) sum += vols[i]; else bad++;
+    }
+    return out;
+  }
+
+  /**
+   * Basket relative volume on the aligned common timeline: weighted average of each stock's own RVOL
+   * (each computed on that stock's full candle history). null if any selected stock's RVOL is null.
+   * Also returns turnover = Σ close × volume (₹) per common timestamp.
+   */
+  function basketVolume(series, aligned, symbols, weights, n) {
+    const rv = {};
+    for (const s of symbols) {
+      const ks = series[s] || [], r = relVolume(ks.map(k => k.v), n), m = new Map();
+      ks.forEach((k, i) => m.set(k.t, r[i]));
+      rv[s] = m;
+    }
+    return aligned.common.map(t => {
+      let x = 0, turnover = 0, valid = true;
+      for (const s of symbols) {
+        const r = rv[s].get(t), k = aligned.bySym[s].get(t);
+        if (r == null) valid = false; else x += weights[s] * r;
+        turnover += Number.isFinite(k.v) ? k.c * k.v : 0;
+      }
+      return { t, rvol: valid ? x : null, turnover };
+    });
+  }
+
   function zeros(symbols) { const o = {}; for (const s of symbols) o[s] = 0; return o; }
 
-  return { align, rebase, normalize, chainIndex, donchian, donchianSeries, fibLevels, resampleWeekly, pearson, rollingCorrelation, directionalAgreement, returns, ema };
+  return { align, rebase, normalize, chainIndex, donchian, donchianSeries, fibLevels, resampleWeekly, pearson, rollingCorrelation, directionalAgreement, returns, ema, relVolume, basketVolume };
 });

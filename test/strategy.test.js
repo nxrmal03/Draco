@@ -161,3 +161,17 @@ test('split: IS and OOS are independent runs from the same capital, divided at s
   assert.equal(S.runSplit(c, { ...S.DEFAULTS, splitDate: '' }), null);
   assert.ok(S.runSplit(c, { ...S.DEFAULTS, from: '2030-01-01', splitDate: split }).error);
 });
+
+test('volume confirmation blocks crossovers below the RVOL multiplier', () => {
+
+  const mk = (closes) => closes.map((c, i) => ({ t: 1e9 + i * 86400, o: c, h: c + 1, l: c, c, v: 100 }));
+  const closes = [10, 10, 10, 10, 10, 9, 8, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+  const base = { length: 5, fibRatio: 0.786, rr: 3, slMethod: 'fixedPct', slPct: 5 };
+  const plain = S.run(mk(closes), base);
+  assert.ok(plain.signals >= 1);
+  const blocked = S.run(mk(closes), { ...base, volConfirm: true, volLen: 3, volMult: 1.5 });
+  assert.equal(blocked.signals, 0);
+  assert.equal(blocked.volFiltered, plain.signals);
+  const rvol = closes.map(() => 2);  // externally supplied (basket) RVOL passes
+  assert.equal(S.run(mk(closes), { ...base, volConfirm: true, volMult: 1.5 }, { rvol }).signals, plain.signals);
+});
