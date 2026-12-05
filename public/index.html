@@ -153,6 +153,25 @@
   </aside>
 </main>
 
+<section id="cmpBox" class="bt-dash" hidden>
+  <div class="bt-head">
+    <h2>NIFTY 50 comparison</h2>
+    <div class="cmp-ctrl">
+      <label>Rolling corr. window <input type="number" id="cmpWindow" min="3" max="500" step="1"></label>
+      <label>Divergence threshold ± <input type="number" id="cmpTh" min="0.1" max="1000" step="0.5"></label>
+    </div>
+  </div>
+  <p class="fine"><span id="cmpAt"></span> — hover the chart to inspect any date. All series are rebased to 100 at the same start candle (the chart’s existing method), so values don’t change when you zoom or pan.</p>
+  <div id="cmpCards" class="bt-cards"></div>
+  <div id="cmpBody" class="table-wrap"></div>
+  <div id="cmpCharts" class="bt-grid">
+    <div class="bt-box"><h3>Divergence: Top‑3 combined − NIFTY 50 (rebased points)</h3><div id="cmpDiv" class="bt-chart"></div></div>
+    <div class="bt-box"><h3>Rolling correlation of returns (Top‑3 vs NIFTY 50)</h3><div id="cmpCorr" class="bt-chart"></div></div>
+  </div>
+  <p id="cmpNote" class="fine"></p>
+  <p class="fine">Relative performance is the difference in actual % returns over the loaded period. Divergence and correlations are descriptive statistics for visualisation, not trading signals.</p>
+</section>
+
 <section id="btDash" class="bt-dash" hidden>
   <div class="bt-head">
     <h2>Backtest · Donchian Fib 0.786 – Bullish Crossover</h2>
@@ -185,6 +204,7 @@
     <div><h3>Frozen weight snapshot</h3><p>Weights are the 16 Nov 2026 Nifty 50 snapshot (HDFC Bank 10.71% + ICICI Bank 9.72% + Reliance 7.69% = 28.12%). Real index weights drift with prices and change at rebalances; this dashboard does not update them.</p></div>
     <div><h3>Basket vs. partial Nifty contribution</h3><p>Contribution view uses the raw Nifty weights (summing to 28.12%), so <code>Σ nifty_w<sub>i</sub> · r<sub>i</sub></code> estimates how many percentage points these 3 stocks added to Nifty’s return. It is a <strong>partial</strong> view: the other 47 constituents (~71.9%) are excluded, so it is not a Nifty 50 replication.</p></div>
     <div><h3>Data &amp; alignment</h3><p>OHLCV from Zerodha Kite Connect historical API, validated (non‑positive or malformed candles dropped). Kite equity history is not dividend‑adjusted. The basket only uses timestamps where every selected stock has a candle; other timestamps are skipped and counted, never filled with a zero return.</p></div>
+    <div><h3>NIFTY 50 benchmark</h3><p>The actual NIFTY 50 index from Kite (not an ETF or proxy) is rebased to 100 at the same start candle as the basket and drawn as one dashed line next to the single basket line. The stock checkboxes choose which stocks are in the basket. Correlations use period returns on common timestamps. Divergence = basket − NIFTY, in rebased points (= difference in cumulative % return since the start).</p></div>
     <div><h3>Donchian Channel</h3><p>Upper = highest <em>high</em>, Lower = lowest <em>low</em> of the last N candles of the selected timeframe, including the current candle and never later ones (same as TradingView’s <code>ta.highest</code>/<code>ta.lowest</code>). Basis = (Upper + Lower) / 2. No value is drawn until N candles exist. Drawn on the selected stock’s candles, or on the basket’s weighted OHLC, in rebased units.</p></div>
     <div><h3>Fibonacci levels</h3><p>Measured only between Basis (0) and Lower (1): <code>level = basis − (basis − lower) × ratio</code>, recomputed for every candle. Not drawn across the full channel. Indicator only — no signals or trades.</p></div>
     <div><h3>Candles</h3><p>Basket candles are approximate: weighted open/high/low assume all highs and lows coincide. Volume is shown only for a single stock; a basket volume would be meaningless.</p></div>
@@ -198,5 +218,6 @@
 <script src="/app.js"></script>
 <script src="/strategy.js"></script>
 <script src="/backtest.js"></script>
+<script src="/benchmark.js"></script>
 </body>
 </html>

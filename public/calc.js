@@ -151,7 +151,53 @@
     return out;
   }
 
+  /** Pearson correlation of two equal-length numeric arrays; null if < 3 points or zero variance. */
+  function pearson(x, y) {
+    const n = Math.min(x.length, y.length);
+    if (n < 3) return null;
+    let sx = 0, sy = 0;
+    for (let i = 0; i < n; i++) { sx += x[i]; sy += y[i]; }
+    const mx = sx / n, my = sy / n;
+    let cov = 0, vx = 0, vy = 0;
+    for (let i = 0; i < n; i++) { const dx = x[i] - mx, dy = y[i] - my; cov += dx * dy; vx += dx * dx; vy += dy * dy; }
+    return vx > 0 && vy > 0 ? cov / Math.sqrt(vx * vy) : null;
+  }
+
+  /**
+   * Trailing rolling Pearson correlation over the last n points (inclusive of i; past data only).
+   * Returns an array of the same length; null until n points exist. O(N) running sums.
+   */
+  function rollingCorrelation(x, y, n) {
+    const N = Math.min(x.length, y.length), out = new Array(N).fill(null);
+    let sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+    for (let i = 0; i < N; i++) {
+      sx += x[i]; sy += y[i]; sxx += x[i] * x[i]; syy += y[i] * y[i]; sxy += x[i] * y[i];
+      if (i >= n) { const a = x[i - n], b = y[i - n]; sx -= a; sy -= b; sxx -= a * a; syy -= b * b; sxy -= a * b; }
+      if (i >= n - 1 && n >= 3) {
+        const cov = sxy - (sx * sy) / n, vx = sxx - (sx * sx) / n, vy = syy - (sy * sy) / n;
+        out[i] = vx > 1e-18 && vy > 1e-18 ? Math.max(-1, Math.min(1, cov / Math.sqrt(vx * vy))) : null;
+      }
+    }
+    return out;
+  }
+
+  /** Share of periods where both series moved the same direction (both flat counts as agreement). */
+  function directionalAgreement(x, y) {
+    const n = Math.min(x.length, y.length);
+    if (!n) return null;
+    let agree = 0;
+    for (let i = 0; i < n; i++) if (Math.sign(x[i]) === Math.sign(y[i])) agree++;
+    return agree / n;
+  }
+
+  /** Period returns c[i]/c[i-1]-1 for an array of closes (length n-1). */
+  function returns(closes) {
+    const out = new Array(Math.max(0, closes.length - 1));
+    for (let i = 1; i < closes.length; i++) out[i - 1] = closes[i] / closes[i - 1] - 1;
+    return out;
+  }
+
   function zeros(symbols) { const o = {}; for (const s of symbols) o[s] = 0; return o; }
 
-  return { align, rebase, normalize, chainIndex, donchian, donchianSeries, fibLevels, resampleWeekly };
+  return { align, rebase, normalize, chainIndex, donchian, donchianSeries, fibLevels, resampleWeekly, pearson, rollingCorrelation, directionalAgreement, returns };
 });

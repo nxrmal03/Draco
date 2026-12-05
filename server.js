@@ -18,6 +18,8 @@ const KITE_LOGIN = 'https://kite.zerodha.com/connect/login';
 
 // NSE trading symbols for the 3 basket constituents.
 const SYMBOLS = ['HDFCBANK', 'ICICIBANK', 'RELIANCE'];
+// Benchmark: the actual NIFTY 50 index (NSE "INDICES" segment), not an ETF or a synthetic proxy.
+const BENCHMARK = 'NIFTY 50';
 
 // Kite historical API: max days per request for each interval (documented limits).
 const INTERVALS = {
@@ -92,6 +94,7 @@ async function instrumentTokens() {
   for (const line of lines.slice(1)) {
     const c = line.split(',');
     if (c[iSeg] === 'NSE' && SYMBOLS.includes(c[iSym])) map[c[iSym]] = Number(c[iTok]);
+    else if (c[iSeg] === 'INDICES' && c[iSym] === BENCHMARK) map[BENCHMARK] = Number(c[iTok]);
   }
   const missing = SYMBOLS.filter(s => !map[s]);
   if (missing.length) throw new ApiError(502, 'UNAVAILABLE', `Instrument not found: ${missing.join(', ')}`);
@@ -210,14 +213,24 @@ async function apiHistory(url, res) {
       errors[s] = e.message;
     }
   }
-  sendJson(res, 200, { interval, from, to, series, errors, source: 'Zerodha Kite Connect /instruments/historical', fetchedAt: new Date().toISOString() });
+  // Benchmark failure is reported but doesn't block the stock data.
+  let benchmark = null;
+  if (!tokens[BENCHMARK]) benchmark = { symbol: BENCHMARK, candles: [], error: 'NIFTY 50 index not found in the Kite instrument list' };
+  else {
+    try { benchmark = { symbol: BENCHMARK, candles: await history(BENCHMARK, tokens[BENCHMARK], interval, from, to) }; }
+    catch (e) {
+      if (e.code === 'SESSION_EXPIRED' || e.code === 'DISCONNECTED') throw e;
+      benchmark = { symbol: BENCHMARK, candles: [], error: e.message };
+    }
+  }
+  sendJson(res, 200, { interval, from, to, series, benchmark, errors, source: 'Zerodha Kite Connect /instruments/historical', fetchedAt: new Date().toISOString() });
 }
 
 async function apiQuote(res) {
-  const q = SYMBOLS.map(s => 'i=' + encodeURIComponent('NSE:' + s)).join('&');
+  const q = [...SYMBOLS, BENCHMARK].map(s => 'i=' + encodeURIComponent('NSE:' + s)).join('&');
   const json = await kite(`/quote/ohlc?${q}`, { gate: quoteLimit });
   const quotes = {};
-  for (const s of SYMBOLS) {
+  for (const s of [...SYMBOLS, BENCHMARK]) {
     const d = json.data['NSE:' + s];
     if (d && Number.isFinite(d.last_price)) quotes[s] = { ltp: d.last_price, prevClose: d.ohlc?.close ?? null };
   }

@@ -100,3 +100,28 @@ test('resampleWeekly aggregates OHLCV per IST week', () => {
     { t: day(2026, 12, 7), o: 14, h: 14, l: 8, c: 9, v: 3 },
   ]);
 });
+
+test('pearson: perfect, inverse, and degenerate cases', () => {
+  assert.ok(Math.abs(C.pearson([1, 2, 3, 4], [2, 4, 6, 8]) - 1) < 1e-12);
+  assert.ok(Math.abs(C.pearson([1, 2, 3, 4], [8, 6, 4, 2]) + 1) < 1e-12);
+  assert.equal(C.pearson([1, 1, 1], [1, 2, 3]), null);
+  assert.equal(C.pearson([1, 2], [1, 2]), null);
+});
+
+test('rollingCorrelation equals pearson on each trailing window (no look-ahead)', () => {
+  let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const x = [], y = [];
+  for (let i = 0; i < 500; i++) { const a = rnd() - 0.5; x.push(a); y.push(0.6 * a + (rnd() - 0.5) * 0.4); }
+  const r = C.rollingCorrelation(x, y, 20);
+  for (let i = 0; i < 19; i++) assert.equal(r[i], null);
+  for (let i = 19; i < 500; i++) assert.ok(Math.abs(r[i] - C.pearson(x.slice(i - 19, i + 1), y.slice(i - 19, i + 1))) < 1e-9);
+  // changing a future value doesn't change past rolling values
+  const y2 = y.slice(); y2[400] = 9;
+  const r2 = C.rollingCorrelation(x, y2, 20);
+  for (let i = 0; i < 400; i++) assert.equal(r2[i], r[i]);
+});
+
+test('directionalAgreement and returns', () => {
+  assert.equal(C.directionalAgreement([0.1, -0.2, 0.3, 0], [0.2, 0.1, 0.1, 0]), 0.75);
+  assert.deepEqual(C.returns([100, 110, 99]).map(v => +v.toFixed(6)), [0.1, -0.1]);
+});

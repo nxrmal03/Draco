@@ -90,7 +90,7 @@ function render() {
   clearSeries();
   renderLegend();
   renderTable(c);
-  if (!state.data) { window.__last = null; if (typeof BT !== 'undefined') BT.afterRender(null); return; }
+  if (!state.data) { window.__last = null; if (typeof BT !== 'undefined') BT.afterRender(null); if (typeof NB !== 'undefined') NB.addOverlay(null); return; }
   if (!c.available.length) return showState('No candles returned for this range and interval.');
   if (!c.selected.length) showState('Select at least one stock with a weight above 0 to build the basket.');
   else if (!c.index.length) showState('No timestamp where all selected stocks have data in this range.');
@@ -110,18 +110,15 @@ function render() {
       addVolume(raw);
     }
   } else {
-    for (const st of STOCKS) {
-      if (!state.on[st.sym] || !c.rebased[st.sym]?.length) continue;
-      const s = chart.addLineSeries({ color: st.color, lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false, crosshairMarkerRadius: 3 });
-      s.setData(c.rebased[st.sym].map(p => ({ time: ist(p.t), value: p.value })));
-      seriesRefs[st.sym] = s;
-    }
+    // Line view: one combined basket line (selected stocks, weight-normalized, rebased to 100);
+    // the stock checkboxes choose basket members rather than drawing separate lines.
     if (c.index.length) {
       const s = chart.addLineSeries({ color: BASKET_COLOR, lineWidth: 3, title: basketTitle, priceLineVisible: false });
       s.setData(c.index.map(p => ({ time: ist(p.t), value: p.value })));
       seriesRefs.BASKET = s; hostSeries = s;
     }
   }
+  if (typeof NB !== 'undefined') NB.addOverlay(c);
   if (hostSeries) ind.attach(hostSeries);
   drawIndicators(c);
   chart.timeScale().fitContent();
@@ -172,9 +169,15 @@ function addVolume(raw) {
 }
 
 function renderLegend() {
-  const items = [`<label class="on"><span class="sw" style="background:${BASKET_COLOR};height:4px"></span>${state.view === 'basket' ? 'Basket' : 'Partial Nifty contrib.'}</label>`];
+  const nOn = state.on.NIFTY !== false;
+  const members = STOCKS.filter(st => state.on[st.sym]).length;
+  const items = [
+    `<label class="on"><span class="sw" style="background:${BASKET_COLOR};height:4px"></span>${state.view === 'basket' ? `Basket (${members} stock${members === 1 ? '' : 's'})` : 'Partial Nifty contrib.'}</label>`,
+    `<label class="${nOn ? 'on' : ''}" title="Actual NIFTY 50 index, rebased to 100 like the basket"><input type="checkbox" data-sym="NIFTY" ${nOn ? 'checked' : ''}><span class="sw dashed"></span>NIFTY 50</label>`,
+    '<span class="legend-sep">Basket includes:</span>',
+  ];
   for (const s of STOCKS) {
-    items.push(`<label class="${state.on[s.sym] ? 'on' : ''}"><input type="checkbox" data-sym="${esc(s.sym)}" ${state.on[s.sym] ? 'checked' : ''}><span class="sw" style="background:${s.color}"></span>${esc(s.sym)}</label>`);
+    items.push(`<label class="chkl ${state.on[s.sym] ? 'on' : ''}"><input type="checkbox" data-sym="${esc(s.sym)}" ${state.on[s.sym] ? 'checked' : ''}><span class="box">${state.on[s.sym] ? '✓' : ''}</span>${esc(s.sym)}</label>`);
   }
   $('#legend').innerHTML = items.join('');
 }
@@ -267,7 +270,10 @@ async function loadData() {
   try {
     const fetchInterval = state.interval === 'week' ? 'day' : state.interval;
     const d = await api(`/api/history?interval=${fetchInterval}&from=${from}&to=${to}`);
-    if (state.interval === 'week') for (const s of Object.keys(d.series)) d.series[s] = Calc.resampleWeekly(d.series[s]);
+    if (state.interval === 'week') {
+      for (const s of Object.keys(d.series)) d.series[s] = Calc.resampleWeekly(d.series[s]);
+      if (d.benchmark && d.benchmark.candles) d.benchmark.candles = Calc.resampleWeekly(d.benchmark.candles);
+    }
     state.data = d;
     const errs = Object.entries(d.errors || {});
     if (errs.length) banner('warn', `Some data unavailable — ${errs.map(([s, m]) => `${esc(s)}: ${esc(m)}`).join('; ')}. These stocks are excluded; nothing is filled in.`);

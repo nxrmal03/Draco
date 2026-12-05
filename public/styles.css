@@ -135,3 +135,15 @@ table#wtable { width: 100%; border-collapse: collapse; }
 @media (max-width: 640px) { .bt-dash { margin: 12px; padding: 10px; } .grid2 { grid-template-columns: 1fr; } }
 .split-btns { display: flex; gap: 6px; align-items: flex-end; }
 .st-panel label[hidden] { display: none; }
+/* NIFTY benchmark */
+.legend .sw.dashed { background: repeating-linear-gradient(90deg, #e6e9ef 0 4px, transparent 4px 7px); height: 3px; width: 16px; }
+.cmp-ctrl { display: flex; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+.cmp-ctrl label { display: inline-flex; align-items: center; gap: 6px; }
+.cmp-ctrl input { width: 64px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; font: inherit; }
+.cmp-table .sw { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: middle; }
+.cmp-table tr.bench td { font-weight: 600; }
+.cmp-table tr.combo td { font-weight: 600; border-top: 1px solid var(--line); }
+#cmpCharts[hidden] { display: none; }
+.legend-sep { color: var(--muted); margin-left: 8px; }
+.legend .chkl .box { display: inline-grid; place-items: center; width: 13px; height: 13px; border: 1px solid #3a465e; border-radius: 3px; font-size: 10px; color: var(--text); }
+.legend .chkl.on .box { background: var(--accent); border-color: var(--accent); }
