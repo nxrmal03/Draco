@@ -105,7 +105,7 @@ function render() {
   clearSeries();
   renderLegend();
   renderTable(c);
-  if (!state.data) { window.__last = null; if (typeof BT !== 'undefined') BT.afterRender(null); if (typeof NB !== 'undefined') NB.addOverlay(null); return; }
+  if (!state.data) { window.__last = null; if (typeof BT !== 'undefined') BT.afterRender(null); if (typeof POS !== 'undefined') POS.attach(null); if (typeof NB !== 'undefined') NB.addOverlay(null); return; }
   if (!c.available.length) return showState('No candles returned for this range and interval.');
   if (!c.selected.length) showState('Select at least one stock with a weight above 0 to build the basket.');
   else if (!c.index.length) showState('No timestamp where all selected stocks have data in this range.');
@@ -145,6 +145,7 @@ function render() {
   window.__last = c;
   renderLegend();
   if (typeof BT !== 'undefined') BT.afterRender(c);
+  if (typeof POS !== 'undefined') POS.attach(c);
 }
 
 // Donchian + Fibonacci overlay. Uses real OHLC highs/lows of the series being drawn:

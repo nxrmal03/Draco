@@ -72,6 +72,11 @@
       <p class="fine">Lookback counts candles of the selected timeframe (200 on 1D = 200 sessions; on 1W = 200 weeks).</p>
     </div>
   </div>
+  <div class="pos-tools" role="group" aria-label="Position drawing tools">
+    <button class="btn" data-pos="long" title="Long position: click the chart to place it. Drag lines to edit, Delete to remove.">▲ Long</button>
+    <button class="btn" data-pos="short" title="Short position: click the chart to place it. Drag lines to edit, Delete to remove.">▼ Short</button>
+    <button class="btn" id="posClear" title="Remove all position drawings for this instrument">Clear</button>
+  </div>
   <div class="ind-wrap">
     <button class="btn" id="stToggle" aria-haspopup="true" aria-controls="stPanel">⚑ Strategy</button>
     <div id="stPanel" class="ind-panel st-panel" hidden role="dialog" aria-label="Strategy settings">
@@ -249,5 +254,6 @@
 <script src="/benchmark.js"></script>
 <script src="/rotation.js"></script>
 <script src="/rotation-ui.js"></script>
+<script src="/positions.js"></script>
 </body>
 </html>
