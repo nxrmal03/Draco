@@ -162,3 +162,5 @@ table#wtable { width: 100%; border-collapse: collapse; }
 .rsi-pane { position: relative; height: 140px; border-top: 1px solid var(--line); }
 .rsi-chart { position: absolute; inset: 0; }
 .rsi-label { position: absolute; left: 8px; top: 4px; z-index: 2; font-size: 11px; color: var(--muted); pointer-events: none; }
+.side-card .table-wrap { max-height: 520px; overflow-y: auto; }
+#wtable thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; }

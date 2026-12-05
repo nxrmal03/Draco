@@ -45,7 +45,7 @@ const RotUI = (() => {
       return;
     }
     const other = cfg.otherwise === 'cash' ? 'Cash' : 'NIFTY 50';
-    $('#rotNow').innerHTML = `Latest signal (${day(data.t[data.t.length - 1])}): <b class="${res.current === 1 ? 'up' : 'down'}">${res.current === 1 ? 'Top‑3 basket leading → basket' : `NIFTY leading → ${other}`}</b>` +
+    $('#rotNow').innerHTML = `Latest signal (${day(data.t[data.t.length - 1])}): <b class="${res.current === 1 ? 'up' : 'down'}">${res.current === 1 ? 'F&O basket leading → basket' : `NIFTY leading → ${other}`}</b>` +
       ` <span class="muted">(acts at the next close)</span>`;
     const table = (blk, title) => {
       const rows = [

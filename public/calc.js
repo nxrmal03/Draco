@@ -12,7 +12,13 @@
    * `common` = timestamps where EVERY given symbol has a candle. The basket is only computed
    * on these, so a missing candle is never treated as a zero return.
    */
-  function align(series, symbols) {
+  /**
+   * opts.minFrac (default 1): a timestamp is on the common timeline when at least this fraction of the
+   * symbols have a candle there. 1 = every symbol (strict). Below 1, stocks listed later or briefly
+   * suspended don't cut the basket's history; each period then uses only the stocks present.
+   */
+  function align(series, symbols, opts = {}) {
+    const need = Math.max(1, Math.ceil(symbols.length * (opts.minFrac ?? 1)));
     const bySym = {};
     const all = new Set();
     for (const s of symbols) {
@@ -25,7 +31,7 @@
     const dropped = [];
     for (const t of times) {
       const missing = symbols.filter(s => !bySym[s].has(t));
-      if (missing.length === 0) common.push(t); else dropped.push({ t, missing });
+      if (symbols.length - missing.length >= need) common.push(t); else dropped.push({ t, missing });
     }
     return { times, bySym, common, dropped };
   }
@@ -61,15 +67,21 @@
       const t0 = common[i - 1], t1 = common[i];
       let r = 0, ro = 0, rh = 0, rl = 0;
       const contrib = {}, rets = {};
-      for (const s of symbols) {
-        const p0 = bySym[s].get(t0).c, k = bySym[s].get(t1);
+      // Stocks with candles at both t0 and t1. If some are missing (partial alignment), their weight
+      // is spread over the present ones in proportion (scale = total weight / present weight).
+      const live = symbols.filter(s => bySym[s].has(t0) && bySym[s].has(t1));
+      const wAll = symbols.reduce((a, s) => a + weights[s], 0), wLive = live.reduce((a, s) => a + weights[s], 0);
+      const scale = wLive > 0 ? wAll / wLive : 0;
+      for (const s of symbols) { contrib[s] = 0; rets[s] = null; }
+      for (const s of live) {
+        const p0 = bySym[s].get(t0).c, k = bySym[s].get(t1), w = weights[s] * scale;
         const ri = k.c / p0 - 1;
         rets[s] = ri;
-        contrib[s] = weights[s] * ri;
+        contrib[s] = w * ri;
         r += contrib[s];
-        ro += weights[s] * (k.o / p0 - 1);
-        rh += weights[s] * (k.h / p0 - 1); // weighted highs: approximation (highs aren't simultaneous)
-        rl += weights[s] * (k.l / p0 - 1);
+        ro += w * (k.o / p0 - 1);
+        rh += w * (k.h / p0 - 1); // weighted highs: approximation (highs aren't simultaneous)
+        rl += w * (k.l / p0 - 1);
       }
       const prev = level;
       level = prev * (1 + r);
@@ -259,13 +271,16 @@
       rv[s] = m;
     }
     return aligned.common.map(t => {
-      let x = 0, turnover = 0, valid = true;
+      // Weighted over the stocks present at t; null if any present stock has no RVOL yet.
+      let x = 0, wsum = 0, turnover = 0, valid = true;
       for (const s of symbols) {
-        const r = rv[s].get(t), k = aligned.bySym[s].get(t);
-        if (r == null) valid = false; else x += weights[s] * r;
+        const k = aligned.bySym[s].get(t);
+        if (!k) continue;
+        const r = rv[s].get(t);
+        if (r == null) valid = false; else { x += weights[s] * r; wsum += weights[s]; }
         turnover += Number.isFinite(k.v) ? k.c * k.v : 0;
       }
-      return { t, rvol: valid ? x : null, turnover };
+      return { t, rvol: valid && wsum > 0 ? x / wsum : null, turnover };
     });
   }
 

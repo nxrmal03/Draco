@@ -187,7 +187,7 @@ const BT = (() => {
   function renderDash() {
     const m = result.metrics, dash = $('#btDash');
     dash.hidden = false;
-    const name = { BASKET: 'Top‑3 Basket — synthetic signal performance (not directly tradable)', NIFTY: 'NIFTY 50 index — synthetic signal performance (not directly tradable)' }[cfg.instrument] || cfg.instrument;
+    const name = { BASKET: 'F&O basket — synthetic signal performance (not directly tradable)', NIFTY: 'NIFTY 50 index — synthetic signal performance (not directly tradable)' }[cfg.instrument] || cfg.instrument;
     $('#btTitle').textContent = `Backtest · ${ENGINES[cfg.strategy].name}`;
     $('#btSigCol').textContent = isRsi() ? 'RSI @ signal' : 'Fib @ entry';
     $('#btFoot').textContent = 'Simulated on historical candles; past results don’t predict future returns. Entries use only closed candles. ' +
@@ -372,11 +372,17 @@ const BT = (() => {
     $('#stToggle').classList.toggle('active', cfg.enabled);
   }
 
+  function refreshInstruments() {
+    $('#stInstrument').innerHTML = `<option value="BASKET">F&amp;O basket combined (synthetic)</option>` + STOCKS.map(s => `<option value="${esc(s.sym)}">${esc(s.sym)}</option>`).join('') +
+      '<option value="NIFTY">NIFTY 50 index (synthetic)</option>';
+    if (STOCKS.length && cfg.instrument !== 'BASKET' && cfg.instrument !== 'NIFTY' && !STOCKS.some(s => s.sym === cfg.instrument)) { cfg.instrument = 'BASKET'; saveCfg(); }
+    $('#stInstrument').value = cfg.instrument;
+  }
+
   function rerun() { saveCfg(); afterRender(ctx); }
 
   function init() {
-    $('#stInstrument').innerHTML = `<option value="BASKET">Top‑3 Stocks Combined (synthetic)</option>` + STOCKS.map(s => `<option value="${esc(s.sym)}">${esc(s.sym)}</option>`).join('') +
-      '<option value="NIFTY">NIFTY 50 index (synthetic)</option>';
+    refreshInstruments();
     $('#stToggle').addEventListener('click', e => { e.stopPropagation(); $('#stPanel').hidden = !$('#stPanel').hidden; $('#indPanel').hidden = true; });
     document.addEventListener('click', e => { if (!$('#stPanel').hidden && !e.target.closest('#stPanel')) $('#stPanel').hidden = true; });
     $('#stPanel').addEventListener('change', e => {
@@ -415,7 +421,7 @@ const BT = (() => {
     return cfg.enabled && isRsi() && onChart() ? { len: cfg.rsiLen, upper: cfg.upper, lower: cfg.lower, signals: result ? result.trades.concat(result.open ? [result.open] : []) : [] } : null;
   }
 
-  return { init, afterRender, rsiView, get result() { return result; }, get cfg() { return cfg; } };
+  return { init, afterRender, rsiView, refreshInstruments, get result() { return result; }, get cfg() { return cfg; } };
 })();
 BT.init();
 if (window.__last !== undefined) BT.afterRender(window.__last);

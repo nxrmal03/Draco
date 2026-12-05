@@ -1,12 +1,27 @@
 /* global LightweightCharts, Calc */
 'use strict';
 
-const STOCKS = [
-  { sym: 'HDFCBANK', name: 'HDFC Bank', w: 10.71, color: '#4e9bff' },
-  { sym: 'ICICIBANK', name: 'ICICI Bank', w: 9.72, color: '#f48c42' },
-  { sym: 'RELIANCE', name: 'Reliance Industries', w: 7.69, color: '#36c2a8' },
-];
-const SNAPSHOT = Object.fromEntries(STOCKS.map(s => [s.sym, s.w]));
+// Basket members come from the server: the most liquid 50% of F&O stocks (rebuilt daily).
+// Arrays/objects are mutated in place so other scripts that captured them stay in sync.
+const STOCKS = [];
+const SNAPSHOT = {}; // equal weight: 1 per stock (normalized to 1/N)
+function setUniverse(syms) {
+  if (!Array.isArray(syms) || (syms.length === STOCKS.length && syms.every((s, i) => STOCKS[i].sym === s))) return;
+  STOCKS.length = 0;
+  for (const k of Object.keys(SNAPSHOT)) delete SNAPSHOT[k];
+  syms.forEach((sym, i) => {
+    STOCKS.push({ sym, name: sym, w: 1, color: `hsl(${Math.round((i * 137.5) % 360)} 65% 60%)` });
+    SNAPSHOT[sym] = 1;
+    if (state.on[sym] === undefined) state.on[sym] = true;
+    if (!(Number(state.weights[sym]) >= 0)) state.weights[sym] = 1;
+  });
+  const opts = sel => STOCKS.map(s => `<option value="${esc(s.sym)}">${esc(s.sym)}</option>`).join('');
+  const fs = $('#focusSel'), fv = fs.value;
+  fs.innerHTML = `<option value="BASKET">Basket (approx.)</option>` + opts();
+  fs.value = STOCKS.some(s => s.sym === fv) ? fv : 'BASKET';
+  if (state.focus !== 'BASKET' && !SNAPSHOT[state.focus]) state.focus = 'BASKET';
+  if (typeof BT !== 'undefined' && BT.refreshInstruments) BT.refreshInstruments();
+}
 const BASKET_COLOR = '#00d47e'; // green
 // Calendar-day caps per interval. Daily/weekly allow ~25 years (> 6,000 daily candles); the server chunks requests.
 const MAX_DAYS = { '5minute': 100, '15minute': 200, '60minute': 400, day: 9200, week: 9200 };
@@ -14,8 +29,8 @@ const MAX_DAYS = { '5minute': 100, '15minute': 200, '60minute': 400, day: 9200, 
 const $ = s => document.querySelector(s);
 const state = {
   view: 'basket', interval: 'day', type: 'line', focus: 'BASKET',
-  on: load('on', Object.fromEntries(STOCKS.map(s => [s.sym, true]))),
-  weights: load('weights', { ...SNAPSHOT }),
+  on: load('onFO', {}),
+  weights: load('weightsFO', {}),
   data: null, quotes: {}, connected: false,
   ind: loadInd(),
   ema: load('ema', { on: true, len: 20 }),
@@ -87,7 +102,9 @@ function compute() {
   const d = state.data || { series: {}, errors: {} };
   const available = STOCKS.map(s => s.sym).filter(s => (d.series[s] || []).length);
   const selected = available.filter(s => state.on[s] && Number(state.weights[s]) > 0);
-  const aligned = Calc.align(d.series, selected);
+  // Partial alignment: a candle counts once at least half the selected stocks have it, so recently
+  // listed or briefly suspended stocks don't cut the basket's history (missing stocks are re-weighted).
+  const aligned = Calc.align(d.series, selected, { minFrac: 0.5 });
   const startT = aligned.common[0];
   const rebased = {};
   for (const s of available) rebased[s] = startT != null ? Calc.rebase(d.series[s], startT) : [];
@@ -112,7 +129,7 @@ function render() {
   else if (!c.index.length) showState('No timestamp where all selected stocks have data in this range.');
   else showState('');
 
-  const basketTitle = state.view === 'basket' ? 'Top‑3 Basket' : 'Partial Nifty contribution';
+  const basketTitle = 'F&O basket';
   if (state.type === 'candle') {
     if (state.focus === 'BASKET') {
       const s = chart.addCandlestickSeries(candleOpts());
@@ -289,16 +306,13 @@ function renderLegend() {
   const nOn = state.on.NIFTY !== false;
   const members = STOCKS.filter(st => state.on[st.sym]).length;
   const items = [
-    `<label class="on"><span class="sw" style="background:${BASKET_COLOR};height:4px"></span>${state.view === 'basket' ? `Basket (${members} stock${members === 1 ? '' : 's'})` : 'Partial Nifty contrib.'}</label>`,
+    `<label class="on"><span class="sw" style="background:${BASKET_COLOR};height:4px"></span>F&amp;O basket (${members} of ${STOCKS.length} stocks)</label>`,
     `<label class="${nOn ? 'on' : ''}" title="Actual NIFTY 50 index, rebased to 100 like the basket"><input type="checkbox" data-sym="NIFTY" ${nOn ? 'checked' : ''}><span class="sw dashed"></span>NIFTY 50</label>`,
     `<label class="${state.ema.on ? 'on' : ''}" title="Exponential moving average of the basket (or of the selected stock in candle view)"><input type="checkbox" id="emaOn" ${state.ema.on ? 'checked' : ''}><span class="sw" style="background:${EMA_COLOR}"></span>EMA</label><input type="number" id="emaLen" class="ema-len" min="2" max="1000" step="1" value="${state.ema.len}" aria-label="EMA length">`,
     `<label class="${state.rsi.on ? 'on' : ''}" title="Wilder RSI pane under the chart (basket, or the selected stock in candle view)"><input type="checkbox" id="rsiOn" ${state.rsi.on ? 'checked' : ''}><span class="sw" style="background:${RSI_COLOR}"></span>RSI</label><input type="number" id="rsiLen" class="ema-len" min="2" max="200" step="1" value="${state.rsi.len}" aria-label="RSI length">`,
     `<label class="${state.vol.on ? 'on' : ''}" title="Basket volume bars (turnover). Bright = volume confirmed: weighted relative volume ≥ the multiplier vs its own previous-N average"><input type="checkbox" id="volOn" ${state.vol.on ? 'checked' : ''}><span class="sw" style="background:#22c38e"></span>Vol confirm</label><input type="number" id="volLen" class="ema-len" min="2" max="500" step="1" value="${state.vol.len}" aria-label="Relative volume length" title="RVOL lookback (candles)"><input type="number" id="volMult" class="ema-len" min="0.5" max="10" step="0.1" value="${state.vol.mult}" aria-label="Volume confirmation multiplier" title="Confirmed when RVOL ≥ this">${volReadout(window.__last)}`,
-    '<span class="legend-sep">Basket includes:</span>',
+    '<span class="legend-sep">Members: edit in the weights table →</span>',
   ];
-  for (const s of STOCKS) {
-    items.push(`<label class="chkl ${state.on[s.sym] ? 'on' : ''}"><input type="checkbox" data-sym="${esc(s.sym)}" ${state.on[s.sym] ? 'checked' : ''}><span class="box">${state.on[s.sym] ? '✓' : ''}</span>${esc(s.sym)}</label>`);
-  }
   $('#legend').innerHTML = items.join('');
 }
 
@@ -330,21 +344,19 @@ function renderTable(c) {
     </tr>`;
   });
   $('#wtable tbody').innerHTML = rows.join('');
-  $('#sumW').textContent = selSumNifty.toFixed(2) + '%';
+  $('#sumW').textContent = `${c.selected.length} stocks`;
   const br = last ? last.value / 100 - 1 : null;
   $('#basketRet').innerHTML = br == null ? '—' : `<span class="${cls(br)}">${pct(br)}</span>`;
   $('#sumContrib').innerHTML = `<span class="${cls(sumContrib)}" title="Buy‑and‑hold approximation: weight × period return">${pct(sumContrib)}</span>`;
 }
 
 function renderNotes(c) {
-  $('#viewNote').innerHTML = state.view === 'basket'
-    ? `<b>Top 3 Weighted Basket</b> — weights normalized to 100% across ${c.selected.length} selected stock(s); constant weights, chain‑linked from 100.`
-    : `<b>Nifty 50 Contribution View</b> — raw Nifty weights (selected sum ${c.selected.reduce((a, s) => a + Number(state.weights[s] || 0), 0).toFixed(2)}%). Line = cumulative estimated contribution of these stocks to Nifty’s return. <b>Partial view, not a Nifty 50 replication.</b>`;
+  $('#viewNote').innerHTML = `<b>F&amp;O liquidity basket</b> — top 50% of F&amp;O stocks by 63‑session average traded value; ${c.selected.length} selected, equal weight by default (edit in the table), normalized to 100%, chain‑linked from 100. Stocks without a candle in a period are left out of that period and the rest are re‑weighted.`;
   const dropped = c.aligned.dropped.length;
   const errs = Object.keys(state.data.errors || {});
   $('#dataNote').textContent = [
     `${c.aligned.common.length} aligned candles`,
-    dropped ? `${dropped} timestamp(s) skipped (a selected stock had no candle)` : '',
+    dropped ? `${dropped} timestamp(s) skipped (fewer than half the stocks had a candle)` : '',
     errs.length ? `unavailable: ${errs.join(', ')}` : '',
     `source: Kite Connect · ${new Date(state.data.fetchedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true, day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })} IST`,
   ].filter(Boolean).join(' · ');
@@ -394,12 +406,28 @@ async function loadData() {
       for (const s of Object.keys(d.series)) d.series[s] = Calc.resampleWeekly(d.series[s]);
       if (d.benchmark && d.benchmark.candles) d.benchmark.candles = Calc.resampleWeekly(d.benchmark.candles);
     }
+    setUniverse(d.symbols);
     state.data = d;
     const errs = Object.entries(d.errors || {});
     if (errs.length) banner('warn', `Some data unavailable — ${errs.map(([s, m]) => `${esc(s)}: ${esc(m)}`).join('; ')}. These stocks are excluded; nothing is filled in.`);
     else banner(null);
     render();
-  } catch (e) { state.data = null; clearSeries(); handleError(e); }
+  } catch (e) {
+    if (e.code === 'UNIVERSE_BUILDING') return waitForUniverse();
+    state.data = null; clearSeries(); handleError(e);
+  }
+}
+// First run of the day: the server ranks ~200 F&O stocks by liquidity (~1 request each at 3/s).
+async function waitForUniverse() {
+  for (;;) {
+    let u;
+    try { u = await api('/api/universe'); } catch (e) { return handleError(e); }
+    if (u.status === 'ready' && u.list && u.list.length) return loadData();
+    if (u.status === 'error') { banner('error', `Could not build the F&O universe: ${esc(u.error || 'unknown error')}`); return showState('F&O universe unavailable.'); }
+    const p = u.progress || {};
+    showState(`Building the F&O universe: ranking ${p.total || '…'} F&O stocks by traded value (${p.done || 0} / ${p.total || '?'})… about ${Math.ceil(((p.total || 200) - (p.done || 0)) / 3)} s left.`);
+    await new Promise(r => setTimeout(r, 2000));
+  }
 }
 
 async function refreshQuotes() {
@@ -432,7 +460,7 @@ segs('interval', v => {
 });
 segs('range', v => { setRange(Number(v)); if (state.connected) loadData(); });
 segs('type', v => { state.type = v; $('#focusSel').hidden = v !== 'candle'; render(); });
-$('#focusSel').innerHTML = `<option value="BASKET">Basket (approx.)</option>` + STOCKS.map(s => `<option value="${esc(s.sym)}">${esc(s.sym)}</option>`).join('');
+$('#focusSel').innerHTML = `<option value="BASKET">Basket (approx.)</option>`;
 $('#focusSel').addEventListener('change', e => { state.focus = e.target.value; render(); });
 // ---------- indicator settings panel ----------
 function syncIndPanel() {
@@ -521,17 +549,17 @@ document.addEventListener('change', e => {
     return;
   }
   const sym = e.target.dataset?.sym;
-  if (sym) { state.on[sym] = e.target.checked; save('on', state.on); render(); }
+  if (sym) { state.on[sym] = e.target.checked; save('onFO', state.on); render(); }
   const ws = e.target.dataset?.w;
   if (ws) {
     const v = Number(e.target.value);
     state.weights[ws] = Number.isFinite(v) && v >= 0 ? v : 0;
-    save('weights', state.weights); render();
+    save('weightsFO', state.weights); render();
   }
 });
-$('#allOn').addEventListener('click', () => { STOCKS.forEach(s => (state.on[s.sym] = true)); save('on', state.on); render(); });
-$('#allOff').addEventListener('click', () => { STOCKS.forEach(s => (state.on[s.sym] = false)); save('on', state.on); render(); });
-$('#resetW').addEventListener('click', () => { state.weights = { ...SNAPSHOT }; save('weights', state.weights); render(); });
+$('#allOn').addEventListener('click', () => { STOCKS.forEach(s => (state.on[s.sym] = true)); save('onFO', state.on); render(); });
+$('#allOff').addEventListener('click', () => { STOCKS.forEach(s => (state.on[s.sym] = false)); save('onFO', state.on); render(); });
+$('#resetW').addEventListener('click', () => { state.weights = { ...SNAPSHOT }; save('weightsFO', state.weights); render(); });
 $('#logoutBtn').addEventListener('click', async () => {
   await fetch('/auth/logout', { method: 'POST' }).catch(() => {});
   state.data = null; state.quotes = {}; clearSeries(); render();

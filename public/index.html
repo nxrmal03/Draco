@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nifty Top-3 Basket</title>
+<title>F&amp;O Liquidity Basket</title>
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
 <header class="topbar">
   <div class="brand"><span class="logo">◆</span> Basket<span class="muted">Scope</span></div>
-  <div class="title">Nifty 50 · Top‑3 Weighted Basket</div>
+  <div class="title">F&amp;O Liquidity Basket · top 50% by traded value</div>
   <div class="conn">
     <span id="connDot" class="dot"></span><span id="connText">Checking…</span>
     <a id="loginBtn" class="btn primary" href="/auth/login" hidden>Connect Zerodha</a>
@@ -21,8 +21,7 @@
 
 <section class="toolbar">
   <div class="group" role="group" aria-label="View">
-    <button class="seg active" data-view="basket">Top 3 Weighted Basket</button>
-    <button class="seg" data-view="contrib">Nifty 50 Contribution View</button>
+    <button class="seg active" data-view="basket">F&amp;O Liquidity Basket</button>
   </div>
   <div class="group" role="group" aria-label="Interval">
     <button class="seg" data-interval="5minute">5m</button>
@@ -159,12 +158,12 @@
   <aside class="side-card">
     <div class="side-head">
       <h2>Weights &amp; performance</h2>
-      <span class="badge" title="Index weights change over time; these are frozen">Snapshot · 16 Nov 2026</span>
+      <span class="badge" id="univBadge" title="Universe rebuilt daily from Kite instrument lists">Top 50% of F&amp;O</span>
     </div>
     <div class="table-wrap">
       <table id="wtable">
         <thead><tr>
-          <th></th><th>Stock</th><th class="num">Nifty wt %</th><th class="num">Basket wt</th>
+          <th></th><th>Stock</th><th class="num">Weight</th><th class="num">Basket wt</th>
           <th class="num">Return</th><th class="num">Contrib.</th><th class="num">LTP</th>
         </tr></thead>
         <tbody></tbody>
@@ -176,7 +175,7 @@
       <button class="btn" id="allOff">All off</button>
       <button class="btn" id="resetW">Reset weights</button>
     </div>
-    <p class="fine">Edit any weight to override the snapshot. Edits are saved in this browser only. LTP from Kite <code>/quote/ohlc</code>, refreshed every 30 s while connected.</p>
+    <p class="fine">All stocks start at weight 1 (equal weight). Edit any weight to change it. Edits are saved in this browser only. LTP from Kite <code>/quote/ohlc</code>, refreshed every 30 s while connected.</p>
   </aside>
 </main>
 
@@ -192,8 +191,8 @@
   <div id="cmpCards" class="bt-cards"></div>
   <div id="cmpBody" class="table-wrap"></div>
   <div id="cmpCharts" class="bt-grid">
-    <div class="bt-box"><h3>Divergence: Top‑3 combined − NIFTY 50 (rebased points)</h3><div id="cmpDiv" class="bt-chart"></div></div>
-    <div class="bt-box"><h3>Rolling correlation of returns (Top‑3 vs NIFTY 50)</h3><div id="cmpCorr" class="bt-chart"></div></div>
+    <div class="bt-box"><h3>Divergence: F&amp;O basket − NIFTY 50 (rebased points)</h3><div id="cmpDiv" class="bt-chart"></div></div>
+    <div class="bt-box"><h3>Rolling correlation of returns (F&amp;O basket vs NIFTY 50)</h3><div id="cmpCorr" class="bt-chart"></div></div>
   </div>
   <p id="cmpNote" class="fine"></p>
   <p class="fine">Relative performance is the difference in actual % returns over the loaded period. Divergence and correlations are descriptive statistics for visualisation, not trading signals.</p>
@@ -201,7 +200,7 @@
 
 <section id="rotBox" class="bt-dash" hidden>
   <div class="bt-head">
-    <h2>Relative-strength rotation · Top‑3 basket vs NIFTY 50</h2>
+    <h2>Relative-strength rotation · F&amp;O basket vs NIFTY 50</h2>
     <button class="btn" id="rotReset" type="button">Restore defaults</button>
   </div>
   <p class="fine">Hold the basket while the basket ÷ NIFTY ratio is above its SMA, otherwise hold NIFTY (or cash). The signal is taken at a candle’s close and executed at the <b>next</b> close (no look-ahead). Backtest simulation only, no orders.</p>
@@ -251,9 +250,8 @@
   <summary>Methodology</summary>
   <div class="method-grid">
     <div><h3>Rebasing</h3><p>Each stock’s close is divided by its close on the first common candle of the selected range and multiplied by 100. A line at 112 means +12% since the start. This compares percentage performance; it is not a z‑score.</p></div>
-    <div><h3>Weight normalization</h3><p>Basket view: <code>w<sub>i</sub> = nifty_w<sub>i</sub> / Σ selected nifty_w</code>, so selected weights sum to 100%. Each period’s basket return is <code>Σ w<sub>i</sub> · r<sub>i</sub></code>, chain‑linked from 100 (weights reset every period, i.e. constant‑weight).</p></div>
-    <div><h3>Frozen weight snapshot</h3><p>Weights are the 16 Nov 2026 Nifty 50 snapshot (HDFC Bank 10.71% + ICICI Bank 9.72% + Reliance 7.69% = 28.12%). Real index weights drift with prices and change at rebalances; this dashboard does not update them.</p></div>
-    <div><h3>Basket vs. partial Nifty contribution</h3><p>Contribution view uses the raw Nifty weights (summing to 28.12%), so <code>Σ nifty_w<sub>i</sub> · r<sub>i</sub></code> estimates how many percentage points these 3 stocks added to Nifty’s return. It is a <strong>partial</strong> view: the other 47 constituents (~71.9%) are excluded, so it is not a Nifty 50 replication.</p></div>
+    <div><h3>Universe</h3><p>Members are the most liquid 50% of NSE stocks with stock futures. The F&amp;O list comes from Kite's NFO instrument dump (underlyings of stock futures; index futures excluded). Stocks are ranked by average daily traded value (close × volume) over the last 63 sessions. The list is rebuilt once a day and cached in <code>cache/universe.json</code>. Note: today's list is applied to all history, so the past has survivorship bias.</p></div>
+    <div><h3>Weights</h3><p>Every stock starts at weight 1, so after normalization each gets 1/N. Each period's basket return is <code>Σ w<sub>i</sub> · r<sub>i</sub></code>, chain‑linked from 100 with constant weights. When a stock has no candle in a period (listed later, or suspended), it is left out of that period and the other stocks' weights are scaled up. A candle is used only when at least half the selected stocks have it.</p></div>
     <div><h3>Data &amp; alignment</h3><p>OHLCV from Zerodha Kite Connect historical API, validated (non‑positive or malformed candles dropped). Kite equity history is not dividend‑adjusted. The basket only uses timestamps where every selected stock has a candle; other timestamps are skipped and counted, never filled with a zero return.</p></div>
     <div><h3>NIFTY 50 benchmark</h3><p>The actual NIFTY 50 index from Kite (not an ETF or proxy) is rebased to 100 at the same start candle as the basket and drawn as one solid red line next to the single basket line. The stock checkboxes choose which stocks are in the basket. Correlations use period returns on common timestamps. Divergence = basket − NIFTY, in rebased points (= difference in cumulative % return since the start).</p></div>
     <div><h3>Donchian Channel</h3><p>Upper = highest <em>high</em>, Lower = lowest <em>low</em> of the last N candles of the selected timeframe, including the current candle and never later ones (same as TradingView’s <code>ta.highest</code>/<code>ta.lowest</code>). Basis = (Upper + Lower) / 2. No value is drawn until N candles exist. Drawn on the selected stock’s candles, or on the basket’s weighted OHLC, in rebased units.</p></div>

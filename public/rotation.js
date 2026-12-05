@@ -1,4 +1,4 @@
-// Relative-strength rotation: Top-3 basket vs NIFTY 50 (or cash). Pure backtest engine,
+// Relative-strength rotation: F&O basket vs NIFTY 50 (or cash). Pure backtest engine,
 // no DOM / chart / broker code. Works in the browser (window.Rotation) and in node tests.
 // Simulation only — never places orders.
 (function (root, factory) {

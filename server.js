@@ -16,8 +16,16 @@ const HOST = process.env.HOST || '127.0.0.1';
 const KITE_API = 'https://api.kite.trade';
 const KITE_LOGIN = 'https://kite.zerodha.com/connect/login';
 
-// NSE trading symbols for the 3 basket constituents.
-const SYMBOLS = ['HDFCBANK', 'ICICIBANK', 'RELIANCE'];
+// Basket universe: the most liquid 50% of NSE stocks that have stock futures (F&O), ranked by average
+// daily traded value (close × volume) over the last 63 sessions. Built from Kite's own instrument dumps
+// (/instruments/NFO and /instruments/NSE) and historical candles — no scraping. Rebuilt once per day.
+const UNIVERSE_FRACTION = 0.5;
+const LIQ_SESSIONS = 63;
+const INDEX_UNDERLYINGS = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'NIFTYNXT50', 'SENSEX', 'BANKEX', 'SENSEX50']);
+const CACHE_DIR = path.join(__dirname, 'cache');
+const UNIVERSE_FILE = path.join(CACHE_DIR, 'universe.json'); // market data only — no secrets
+let SYMBOLS = [];
+let universe = loadUniverseCache(); // { day, status, list:[{sym, adv}], total, progress, error }
 // Benchmark: the actual NIFTY 50 index (NSE "INDICES" segment), not an ETF or a synthetic proxy.
 const BENCHMARK = 'NIFTY 50';
 
@@ -80,26 +88,101 @@ async function handleKiteResponse(res) {
 }
 
 // ---- instrument tokens (from the documented /instruments/NSE CSV dump) ----
-let tokenCache = null; // { day, map }
+// Quote-aware CSV line split (instrument names can contain commas inside quotes).
+function splitCsvLine(line) {
+  const out = []; let cur = '', q = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') { if (q && line[i + 1] === '"') { cur += '"'; i++; } else q = !q; }
+    else if (ch === ',' && !q) { out.push(cur); cur = ''; }
+    else cur += ch;
+  }
+  out.push(cur.replace(/\r$/, ''));
+  return out;
+}
+function parseCsv(csv) {
+  const lines = String(csv).split('\n').filter(Boolean);
+  const header = splitCsvLine(lines[0]);
+  return { col: name => header.indexOf(name), rows: lines.slice(1).map(splitCsvLine) };
+}
+let tokenCache = null; // { day, map: all NSE equities + benchmark }
 async function instrumentTokens() {
   const today = istDate(new Date());
   if (tokenCache && tokenCache.day === today) return tokenCache.map;
-  const csv = await kite('/instruments/NSE', { gate: quoteLimit });
-  const lines = String(csv).split('\n');
-  const header = lines[0].split(',');
-  const iTok = header.indexOf('instrument_token');
-  const iSym = header.indexOf('tradingsymbol');
-  const iSeg = header.indexOf('segment');
+  const { col, rows } = parseCsv(await kite('/instruments/NSE', { gate: quoteLimit }));
+  const iTok = col('instrument_token'), iSym = col('tradingsymbol'), iSeg = col('segment'), iType = col('instrument_type');
   const map = {};
-  for (const line of lines.slice(1)) {
-    const c = line.split(',');
-    if (c[iSeg] === 'NSE' && SYMBOLS.includes(c[iSym])) map[c[iSym]] = Number(c[iTok]);
+  for (const c of rows) {
+    if (c[iSeg] === 'NSE' && c[iType] === 'EQ') map[c[iSym]] = Number(c[iTok]);
     else if (c[iSeg] === 'INDICES' && c[iSym] === BENCHMARK) map[BENCHMARK] = Number(c[iTok]);
   }
-  const missing = SYMBOLS.filter(s => !map[s]);
-  if (missing.length) throw new ApiError(502, 'UNAVAILABLE', `Instrument not found: ${missing.join(', ')}`);
   tokenCache = { day: today, map };
   return map;
+}
+
+// ---- F&O universe ----
+function loadUniverseCache() {
+  try {
+    const u = JSON.parse(fs.readFileSync(UNIVERSE_FILE, 'utf8'));
+    if (Array.isArray(u.list) && u.list.length) { SYMBOLS = u.list.map(x => x.sym); return { ...u, status: 'ready' }; }
+  } catch { /* no cache yet */ }
+  return { status: 'idle' };
+}
+let building = null;
+function ensureUniverse() {
+  const today = istDate(new Date());
+  if (universe.status === 'ready' && universe.day === today) return;
+  if (!building && session) building = buildUniverse().finally(() => { building = null; });
+}
+async function buildUniverse() {
+  const prev = universe;
+  universe = { ...prev, status: prev.status === 'ready' ? 'ready' : 'building', refreshing: true, progress: { done: 0, total: 0 } };
+  try {
+    const { col, rows } = parseCsv(await kite('/instruments/NFO', { gate: quoteLimit }));
+    const iName = col('name'), iType = col('instrument_type'), iSeg = col('segment');
+    const names = new Set();
+    for (const c of rows) if (c[iSeg] === 'NFO-FUT' && c[iType] === 'FUT') names.add(c[iName]);
+    for (const x of INDEX_UNDERLYINGS) names.delete(x);
+    const tokens = await instrumentTokens();
+    const fo = [...names].filter(n => tokens[n]).sort();
+    universe.progress = { done: 0, total: fo.length };
+    const to = istDate(new Date()), from = istDate(new Date(Date.now() - 120 * 86400000));
+    const ranked = [];
+    await pool(fo, 3, async sym => {
+      try {
+        const k = (await history(sym, tokens[sym], 'day', from, to)).slice(-LIQ_SESSIONS);
+        const vals = k.filter(x => x.v != null).map(x => x.c * x.v);
+        if (vals.length >= 20) ranked.push({ sym, adv: vals.reduce((a, b) => a + b, 0) / vals.length });
+      } catch (e) { if (e.code === 'SESSION_EXPIRED' || e.code === 'DISCONNECTED') throw e; }
+      universe.progress.done++;
+    });
+    ranked.sort((a, b) => b.adv - a.adv);
+    const list = ranked.slice(0, Math.ceil(ranked.length * UNIVERSE_FRACTION)).map(x => ({ sym: x.sym, adv: Math.round(x.adv) }));
+    universe = { day: to, status: 'ready', list, total: fo.length, ranked: ranked.length, builtAt: new Date().toISOString() };
+    SYMBOLS = list.map(x => x.sym);
+    histCache.clear();
+    fs.mkdirSync(CACHE_DIR, { recursive: true });
+    fs.writeFileSync(UNIVERSE_FILE, JSON.stringify(universe));
+    console.log(`[universe] ${list.length} of ${ranked.length} F&O stocks selected (top ${UNIVERSE_FRACTION * 100}% by ${LIQ_SESSIONS}-session traded value)`);
+  } catch (e) {
+    console.error('[universe] build failed:', e.message);
+    universe = prev.status === 'ready' ? prev : { status: 'error', error: e.message };
+  }
+}
+async function pool(items, n, fn) {
+  let i = 0;
+  await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) await fn(items[i++]); }));
+}
+
+// In-memory candle cache (10 min) so re-renders and range changes don't refetch ~100 stocks.
+const histCache = new Map();
+async function cachedHistory(sym, token, interval, from, to) {
+  const key = `${token}|${interval}|${from}|${to}`, hit = histCache.get(key);
+  if (hit && Date.now() - hit.at < 600000) return hit.data;
+  const data = await history(sym, token, interval, from, to);
+  histCache.set(key, { at: Date.now(), data });
+  if (histCache.size > 2000) histCache.delete(histCache.keys().next().value);
+  return data;
 }
 
 // ---- historical candles, chunked to respect per-interval range limits ----
@@ -135,6 +218,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/auth/callback') return await callback(url, res);
     if (url.pathname === '/auth/logout' && req.method === 'POST') return await logout(res);
     if (url.pathname === '/api/status') return sendJson(res, 200, status());
+    if (url.pathname === '/api/universe') { ensureUniverse(); return sendJson(res, 200, { ...universe, connected: !!session }); }
     if (url.pathname === '/api/history') return await apiHistory(url, res);
     if (url.pathname === '/api/quote') return await apiQuote(res);
     return serveStatic(url.pathname, res);
@@ -183,6 +267,7 @@ async function callback(url, res) {
   }
   console.log('[auth] connected');
   session = { accessToken: json.data.access_token, userId: json.data.user_id, loginTime: json.data.login_time };
+  ensureUniverse();
   redirectHome(res, 'connected');
 }
 
@@ -203,30 +288,34 @@ async function apiHistory(url, res) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from || '') || !/^\d{4}-\d{2}-\d{2}$/.test(to || '') || from > to) {
     throw new ApiError(400, 'BAD_INPUT', 'from/to must be YYYY-MM-DD and from <= to');
   }
+  ensureUniverse();
+  if (!SYMBOLS.length) throw new ApiError(503, 'UNIVERSE_BUILDING', 'Building the F&O universe (ranking stocks by liquidity)…');
   const tokens = await instrumentTokens();
   const series = {};
   const errors = {};
-  for (const s of SYMBOLS) {
-    try { series[s] = await history(s, tokens[s], interval, from, to); }
+  await pool(SYMBOLS.slice(), 3, async s => {
+    if (!tokens[s]) { errors[s] = 'Instrument not found'; return; }
+    try { series[s] = await cachedHistory(s, tokens[s], interval, from, to); }
     catch (e) {
       if (e.code === 'SESSION_EXPIRED' || e.code === 'DISCONNECTED' || e.code === 'PERMISSION') throw e;
       errors[s] = e.message;
     }
-  }
+  });
   // Benchmark failure is reported but doesn't block the stock data.
   let benchmark = null;
   if (!tokens[BENCHMARK]) benchmark = { symbol: BENCHMARK, candles: [], error: 'NIFTY 50 index not found in the Kite instrument list' };
   else {
-    try { benchmark = { symbol: BENCHMARK, candles: await history(BENCHMARK, tokens[BENCHMARK], interval, from, to) }; }
+    try { benchmark = { symbol: BENCHMARK, candles: await cachedHistory(BENCHMARK, tokens[BENCHMARK], interval, from, to) }; }
     catch (e) {
       if (e.code === 'SESSION_EXPIRED' || e.code === 'DISCONNECTED') throw e;
       benchmark = { symbol: BENCHMARK, candles: [], error: e.message };
     }
   }
-  sendJson(res, 200, { interval, from, to, series, benchmark, errors, source: 'Zerodha Kite Connect /instruments/historical', fetchedAt: new Date().toISOString() });
+  sendJson(res, 200, { interval, from, to, symbols: SYMBOLS, series, benchmark, errors, source: 'Zerodha Kite Connect /instruments/historical', fetchedAt: new Date().toISOString() });
 }
 
 async function apiQuote(res) {
+  if (!SYMBOLS.length) return sendJson(res, 200, { quotes: {}, fetchedAt: new Date().toISOString() });
   const q = [...SYMBOLS, BENCHMARK].map(s => 'i=' + encodeURIComponent('NSE:' + s)).join('&');
   const json = await kite(`/quote/ohlc?${q}`, { gate: quoteLimit });
   const quotes = {};

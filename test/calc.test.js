@@ -166,3 +166,18 @@ test('rsi matches Wilder smoothing', () => {
   assert.ok(Math.abs(r[14] - 70.46) < 0.05); // classic Wilder example ≈ 70.46
   assert.equal(C.rsi([1, 2, 3, 4], 2)[3], 100);
 });
+
+test('partial alignment: a later-listed stock joins without cutting history; weights renormalize', () => {
+  const k = (t, c) => ({ t, o: c, h: c, l: c, c, v: 1 });
+  const series = { A: [k(1, 100), k(2, 110), k(3, 121)], B: [k(2, 50), k(3, 55)] };
+  const strict = C.align(series, ['A', 'B']);
+  assert.deepEqual(strict.common, [2, 3]);
+  const al = C.align(series, ['A', 'B'], { minFrac: 0.5 });
+  assert.deepEqual(al.common, [1, 2, 3]);
+  const idx = C.chainIndex(al, ['A', 'B'], { A: 0.5, B: 0.5 });
+  assert.ok(Math.abs(idx[1].value - 110) < 1e-9);          // only A present for 1→2: full weight on A
+  assert.ok(Math.abs(idx[2].value - 110 * 1.1) < 1e-9);    // both +10%
+  // strict alignment gives the same result as before
+  const s2 = C.chainIndex(strict, ['A', 'B'], { A: 0.5, B: 0.5 });
+  assert.ok(Math.abs(s2[1].value - 110) < 1e-9);
+});
