@@ -9,7 +9,7 @@
 <body>
 <header class="topbar">
   <div class="brand"><span class="logo">◆</span> Basket<span class="muted">Scope</span></div>
-  <div class="title">F&amp;O Liquidity Basket · top 50% by traded value</div>
+  <div class="title" id="appTitle">F&amp;O Liquidity Basket · top 50% by traded value</div>
   <div class="conn">
     <span id="connDot" class="dot"></span><span id="connText">Checking…</span>
     <a id="loginBtn" class="btn primary" href="/auth/login" hidden>Connect Zerodha</a>
@@ -21,7 +21,8 @@
 
 <section class="toolbar">
   <div class="group" role="group" aria-label="View">
-    <button class="seg active" data-view="basket">F&amp;O Liquidity Basket</button>
+    <button class="seg active" data-scope="fo">F&amp;O Liquidity Basket</button>
+    <button class="seg" data-scope="commod">Commodity Basket</button>
   </div>
   <div class="group" role="group" aria-label="Interval">
     <button class="seg" data-interval="5minute">5m</button>
@@ -191,8 +192,8 @@
   <div id="cmpCards" class="bt-cards"></div>
   <div id="cmpBody" class="table-wrap"></div>
   <div id="cmpCharts" class="bt-grid">
-    <div class="bt-box"><h3>Divergence: F&amp;O basket − NIFTY 50 (rebased points)</h3><div id="cmpDiv" class="bt-chart"></div></div>
-    <div class="bt-box"><h3>Rolling correlation of returns (F&amp;O basket vs NIFTY 50)</h3><div id="cmpCorr" class="bt-chart"></div></div>
+    <div class="bt-box"><h3>Divergence: Basket − NIFTY 50 (rebased points)</h3><div id="cmpDiv" class="bt-chart"></div></div>
+    <div class="bt-box"><h3>Rolling correlation of returns (Basket vs NIFTY 50)</h3><div id="cmpCorr" class="bt-chart"></div></div>
   </div>
   <p id="cmpNote" class="fine"></p>
   <p class="fine">Relative performance is the difference in actual % returns over the loaded period. Divergence and correlations are descriptive statistics for visualisation, not trading signals.</p>
@@ -200,7 +201,7 @@
 
 <section id="rotBox" class="bt-dash" hidden>
   <div class="bt-head">
-    <h2>Relative-strength rotation · F&amp;O basket vs NIFTY 50</h2>
+    <h2>Relative-strength rotation · Basket vs NIFTY 50</h2>
     <button class="btn" id="rotReset" type="button">Restore defaults</button>
   </div>
   <p class="fine">Hold the basket while the basket ÷ NIFTY ratio is above its SMA, otherwise hold NIFTY (or cash). The signal is taken at a candle’s close and executed at the <b>next</b> close (no look-ahead). Backtest simulation only, no orders.</p>
@@ -250,6 +251,7 @@
   <summary>Methodology</summary>
   <div class="method-grid">
     <div><h3>Rebasing</h3><p>Each stock’s close is divided by its close on the first common candle of the selected range and multiplied by 100. A line at 112 means +12% since the start. This compares percentage performance; it is not a z‑score.</p></div>
+    <div><h3>Commodity basket</h3><p>A separate basket of MCX futures: GOLD, SILVER, COPPER, ZINC, ALUMINIUM and CRUDEOIL, equal weight by default. Daily and weekly candles use Kite's continuous futures series (front contract, rolled at expiry), so there is a small price jump at each roll. Intraday candles come from the current front contract only. MCX trades until ~11:30 PM IST, so the evening session is part of each day's candle. The NIFTY 50 overlay is shown for comparison.</p></div>
     <div><h3>Universe</h3><p>Members are the most liquid 50% of NSE stocks with stock futures. The F&amp;O list comes from Kite's NFO instrument dump (underlyings of stock futures; index futures excluded). Stocks are ranked by average daily traded value (close × volume) over the last 63 sessions. The list is rebuilt once a day and cached in <code>cache/universe.json</code>. Note: today's list is applied to all history, so the past has survivorship bias.</p></div>
     <div><h3>Weights</h3><p>Every stock starts at weight 1, so after normalization each gets 1/N. Each period's basket return is <code>Σ w<sub>i</sub> · r<sub>i</sub></code>, chain‑linked from 100 with constant weights. When a stock has no candle in a period (listed later, or suspended), it is left out of that period and the other stocks' weights are scaled up. A candle is used only when at least half the selected stocks have it.</p></div>
     <div><h3>Data &amp; alignment</h3><p>OHLCV from Zerodha Kite Connect historical API, validated (non‑positive or malformed candles dropped). Kite equity history is not dividend‑adjusted. The basket only uses timestamps where every selected stock has a candle; other timestamps are skipped and counted, never filled with a zero return.</p></div>

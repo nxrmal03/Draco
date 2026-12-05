@@ -26,10 +26,11 @@ const BT = (() => {
   // ---------- candle confirmation (no signal from a still-forming candle) ----------
   const INTERVAL_SEC = { '5minute': 300, '15minute': 900, '60minute': 3600 };
   function candleEnd(t) {
-    if (state.interval === 'day') return t + 15.5 * 3600;             // NSE close 15:30 IST (Kite day candles are stamped 00:00 IST)
+    const close = state.scope === 'commod' ? 23.92 * 3600 : 15.5 * 3600;  // MCX ~23:55 / NSE 15:30 IST
+    if (state.interval === 'day') return t + close;                    // Kite day candles are stamped 00:00 IST
     if (state.interval === 'week') {
       const dow = (new Date((t + 19800) * 1000).getUTCDay() + 6) % 7; // Mon = 0
-      return t - dow * 86400 + 4 * 86400 + 15.5 * 3600;              // Friday 15:30 IST
+      return t - dow * 86400 + 4 * 86400 + close;                    // Friday close
     }
     return t + (INTERVAL_SEC[state.interval] || 0);
   }
@@ -187,7 +188,7 @@ const BT = (() => {
   function renderDash() {
     const m = result.metrics, dash = $('#btDash');
     dash.hidden = false;
-    const name = { BASKET: 'F&O basket — synthetic signal performance (not directly tradable)', NIFTY: 'NIFTY 50 index — synthetic signal performance (not directly tradable)' }[cfg.instrument] || cfg.instrument;
+    const name = { BASKET: 'Basket — synthetic signal performance (not directly tradable)', NIFTY: 'NIFTY 50 index — synthetic signal performance (not directly tradable)' }[cfg.instrument] || cfg.instrument;
     $('#btTitle').textContent = `Backtest · ${ENGINES[cfg.strategy].name}`;
     $('#btSigCol').textContent = isRsi() ? 'RSI @ signal' : 'Fib @ entry';
     $('#btFoot').textContent = 'Simulated on historical candles; past results don’t predict future returns. Entries use only closed candles. ' +
@@ -373,7 +374,7 @@ const BT = (() => {
   }
 
   function refreshInstruments() {
-    $('#stInstrument').innerHTML = `<option value="BASKET">F&amp;O basket combined (synthetic)</option>` + STOCKS.map(s => `<option value="${esc(s.sym)}">${esc(s.sym)}</option>`).join('') +
+    $('#stInstrument').innerHTML = `<option value="BASKET">Basket combined (synthetic)</option>` + STOCKS.map(s => `<option value="${esc(s.sym)}">${esc(s.sym)}</option>`).join('') +
       '<option value="NIFTY">NIFTY 50 index (synthetic)</option>';
     if (STOCKS.length && cfg.instrument !== 'BASKET' && cfg.instrument !== 'NIFTY' && !STOCKS.some(s => s.sym === cfg.instrument)) { cfg.instrument = 'BASKET'; saveCfg(); }
     $('#stInstrument').value = cfg.instrument;

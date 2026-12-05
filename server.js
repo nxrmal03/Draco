@@ -25,6 +25,9 @@ const INDEX_UNDERLYINGS = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY
 const CACHE_DIR = path.join(__dirname, 'cache');
 const UNIVERSE_FILE = path.join(CACHE_DIR, 'universe.json'); // market data only — no secrets
 let SYMBOLS = [];
+// Separate commodity basket: MCX futures (front contract). Day candles use Kite's continuous futures
+// series (continuous=1, documented for day candles only); intraday uses the front contract itself.
+const COMMODITIES = ['GOLD', 'SILVER', 'COPPER', 'ZINC', 'ALUMINIUM', 'CRUDEOIL'];
 let universe = loadUniverseCache(); // { day, status, list:[{sym, adv}], total, progress, error }
 // Benchmark: the actual NIFTY 50 index (NSE "INDICES" segment), not an ETF or a synthetic proxy.
 const BENCHMARK = 'NIFTY 50';
@@ -120,6 +123,22 @@ async function instrumentTokens() {
   return map;
 }
 
+let mcxCache = null; // { day, map: name -> { token, tradingsymbol, expiry } }
+async function mcxContracts() {
+  const today = istDate(new Date());
+  if (mcxCache && mcxCache.day === today) return mcxCache.map;
+  const { col, rows } = parseCsv(await kite('/instruments/MCX', { gate: quoteLimit }));
+  const iTok = col('instrument_token'), iSym = col('tradingsymbol'), iName = col('name'), iExp = col('expiry'), iType = col('instrument_type'), iSeg = col('segment');
+  const map = {};
+  for (const c of rows) {
+    if (c[iSeg] !== 'MCX-FUT' || c[iType] !== 'FUT' || !COMMODITIES.includes(c[iName]) || !(c[iExp] >= today)) continue;
+    const cur = map[c[iName]];
+    if (!cur || c[iExp] < cur.expiry) map[c[iName]] = { token: Number(c[iTok]), tradingsymbol: c[iSym], expiry: c[iExp] };
+  }
+  mcxCache = { day: today, map };
+  return map;
+}
+
 // ---- F&O universe ----
 function loadUniverseCache() {
   try {
@@ -176,36 +195,54 @@ async function pool(items, n, fn) {
 
 // In-memory candle cache (10 min) so re-renders and range changes don't refetch ~100 stocks.
 const histCache = new Map();
-async function cachedHistory(sym, token, interval, from, to) {
-  const key = `${token}|${interval}|${from}|${to}`, hit = histCache.get(key);
+async function cachedHistory(sym, token, interval, from, to, continuous = false) {
+  const key = `${token}|${interval}|${from}|${to}|${continuous ? 1 : 0}`, hit = histCache.get(key);
   if (hit && Date.now() - hit.at < 600000) return hit.data;
-  const data = await history(sym, token, interval, from, to);
+  const data = await history(sym, token, interval, from, to, continuous);
   histCache.set(key, { at: Date.now(), data });
   if (histCache.size > 2000) histCache.delete(histCache.keys().next().value);
   return data;
 }
 
 // ---- historical candles, chunked to respect per-interval range limits ----
-async function history(symbol, token, interval, from, to) {
+async function history(symbol, token, interval, from, to, continuous = false) {
   const maxDays = INTERVALS[interval];
   const out = [];
   let start = new Date(from + 'T00:00:00+05:30');
   const end = new Date(to + 'T23:59:59+05:30');
   while (start <= end) {
     const chunkEnd = new Date(Math.min(end.getTime(), start.getTime() + (maxDays - 1) * 86400000 + 86399000));
-    const q = new URLSearchParams({ from: kiteTs(start), to: kiteTs(chunkEnd), oi: '0' });
+    const q = new URLSearchParams({ from: kiteTs(start), to: kiteTs(chunkEnd), oi: '0', ...(continuous ? { continuous: '1' } : {}) });
     const json = await kite(`/instruments/historical/${token}/${interval}?${q}`, { gate: histLimit });
     for (const [ts, o, h, l, c, v] of json.data.candles) {
       // Validate: drop malformed candles instead of guessing values.
       if (![o, h, l, c].every(Number.isFinite) || c <= 0 || h < l) continue;
-      out.push({ t: Math.floor(new Date(ts).getTime() / 1000), o, h, l, c, v: Number.isFinite(v) ? v : null });
+      let t = Math.floor(new Date(ts).getTime() / 1000);
+      // Day candles: stamp at 00:00 IST (some older MCX day candles carry an intraday time), so every
+      // instrument's day lines up on the same timestamp.
+      if (interval === 'day') t = Math.floor((t + 19800) / 86400) * 86400 - 19800;
+      out.push({ t, o, h, l, c, v: Number.isFinite(v) ? v : null });
     }
     start = new Date(chunkEnd.getTime() + 1000);
   }
   // de-duplicate on timestamp, keep sorted
   const seen = new Map();
   for (const k of out) seen.set(k.t, k);
-  return [...seen.values()].sort((a, b) => a.t - b.t);
+  const sorted = [...seen.values()].sort((a, b) => a.t - b.t);
+  return continuous ? dropRollSpikes(sorted) : sorted;
+}
+
+// Continuous futures: drop a single candle whose close collapses to < 20% of BOTH neighbours' closes
+// (e.g. MCX crude on 20 Apr 2020, when the expiring contract settled negative and Kite shows ₹1).
+// Such a candle can't be chain-linked; dropping it leaves that period out (the basket re-weights).
+function dropRollSpikes(k) {
+  const out = [];
+  for (let i = 0; i < k.length; i++) {
+    const p = k[i - 1], n = k[i + 1];
+    if (p && n && k[i].c < 0.2 * p.c && k[i].c < 0.2 * n.c) { out.dropped = (out.dropped || 0) + 1; continue; }
+    out.push(k[i]);
+  }
+  return out;
 }
 
 // ---- HTTP ----
@@ -220,7 +257,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/status') return sendJson(res, 200, status());
     if (url.pathname === '/api/universe') { ensureUniverse(); return sendJson(res, 200, { ...universe, connected: !!session }); }
     if (url.pathname === '/api/history') return await apiHistory(url, res);
-    if (url.pathname === '/api/quote') return await apiQuote(res);
+    if (url.pathname === '/api/quote') return await apiQuote(url, res);
     return serveStatic(url.pathname, res);
   } catch (e) {
     const err = e instanceof ApiError ? e : new ApiError(502, 'API_ERROR', 'Upstream request failed.');
@@ -288,14 +325,32 @@ async function apiHistory(url, res) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from || '') || !/^\d{4}-\d{2}-\d{2}$/.test(to || '') || from > to) {
     throw new ApiError(400, 'BAD_INPUT', 'from/to must be YYYY-MM-DD and from <= to');
   }
-  ensureUniverse();
-  if (!SYMBOLS.length) throw new ApiError(503, 'UNIVERSE_BUILDING', 'Building the F&O universe (ranking stocks by liquidity)…');
+  const commod = url.searchParams.get('basket') === 'commod';
+  let symbols, tokOf, contracts = null;
+  const continuous = commod && interval === 'day';
+  if (commod) {
+    const m = await mcxContracts();
+    symbols = COMMODITIES.slice();
+    tokOf = s => m[s] && m[s].token;
+    contracts = Object.fromEntries(symbols.filter(s => m[s]).map(s => [s, { tradingsymbol: m[s].tradingsymbol, expiry: m[s].expiry, continuous }]));
+  } else {
+    ensureUniverse();
+    if (!SYMBOLS.length) throw new ApiError(503, 'UNIVERSE_BUILDING', 'Building the F&O universe (ranking stocks by liquidity)…');
+    const tk = await instrumentTokens();
+    symbols = SYMBOLS.slice();
+    tokOf = s => tk[s];
+  }
   const tokens = await instrumentTokens();
   const series = {};
   const errors = {};
-  await pool(SYMBOLS.slice(), 3, async s => {
-    if (!tokens[s]) { errors[s] = 'Instrument not found'; return; }
-    try { series[s] = await cachedHistory(s, tokens[s], interval, from, to); }
+  const warnings = {};
+  await pool(symbols, 3, async s => {
+    const tok = tokOf(s);
+    if (!tok) { errors[s] = commod ? 'No active MCX futures contract found' : 'Instrument not found'; return; }
+    try {
+      series[s] = await cachedHistory(s, tok, interval, from, to, continuous);
+      if (series[s].dropped) warnings[s] = `${series[s].dropped} anomalous candle(s) dropped (price collapsed near zero at a contract expiry)`;
+    }
     catch (e) {
       if (e.code === 'SESSION_EXPIRED' || e.code === 'DISCONNECTED' || e.code === 'PERMISSION') throw e;
       errors[s] = e.message;
@@ -311,16 +366,22 @@ async function apiHistory(url, res) {
       benchmark = { symbol: BENCHMARK, candles: [], error: e.message };
     }
   }
-  sendJson(res, 200, { interval, from, to, symbols: SYMBOLS, series, benchmark, errors, source: 'Zerodha Kite Connect /instruments/historical', fetchedAt: new Date().toISOString() });
+  sendJson(res, 200, { interval, from, to, basket: commod ? 'commod' : 'fo', symbols, contracts, warnings, series, benchmark, errors, source: 'Zerodha Kite Connect /instruments/historical', fetchedAt: new Date().toISOString() });
 }
 
-async function apiQuote(res) {
-  if (!SYMBOLS.length) return sendJson(res, 200, { quotes: {}, fetchedAt: new Date().toISOString() });
-  const q = [...SYMBOLS, BENCHMARK].map(s => 'i=' + encodeURIComponent('NSE:' + s)).join('&');
+async function apiQuote(url, res) {
+  // key = instrument the dashboard calls it; value = Kite exchange:tradingsymbol
+  const inst = {};
+  if (url.searchParams.get('basket') === 'commod') {
+    const m = await mcxContracts();
+    for (const s of COMMODITIES) if (m[s]) inst[s] = 'MCX:' + m[s].tradingsymbol;
+  } else for (const s of SYMBOLS) inst[s] = 'NSE:' + s;
+  inst[BENCHMARK] = 'NSE:' + BENCHMARK;
+  const q = Object.values(inst).map(i => 'i=' + encodeURIComponent(i)).join('&');
   const json = await kite(`/quote/ohlc?${q}`, { gate: quoteLimit });
   const quotes = {};
-  for (const s of [...SYMBOLS, BENCHMARK]) {
-    const d = json.data['NSE:' + s];
+  for (const [s, i] of Object.entries(inst)) {
+    const d = json.data[i];
     if (d && Number.isFinite(d.last_price)) quotes[s] = { ltp: d.last_price, prevClose: d.ohlc?.close ?? null };
   }
   sendJson(res, 200, { quotes, fetchedAt: new Date().toISOString() });

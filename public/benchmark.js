@@ -40,7 +40,7 @@ const NB = (() => {
     const nifty = nFrom.map(k => ({ t: k.t, close: k.c, value: (k.c / nBase) * 100 }));
     const nVal = new Map(nifty.map(p => [p.t, p]));
 
-    // F&O basket = weight-normalized basket (always the basket definition, independent of the view toggle).
+    // Basket = weight-normalized basket (always the basket definition, independent of the view toggle).
     const basket = Calc.chainIndex(c.aligned, c.selected, Calc.normalize(state.weights, c.selected));
     // Common valid timestamps for basket vs NIFTY.
     const common = basket.filter(p => nVal.has(p.t));
@@ -112,7 +112,7 @@ const NB = (() => {
       }),
       (() => {
         const rel = cmp.basketRet == null ? null : (cmp.basketRet - cmp.niftyRet) * 100;
-        return `<tr class="combo"><td><span class="sw" style="background:#00d47e"></span> F&O basket</td><td class="num">—</td><td class="num">${b ? f2(b.value) : '—'}</td>
+        return `<tr class="combo"><td><span class="sw" style="background:#00d47e"></span> Basket</td><td class="num">—</td><td class="num">${b ? f2(b.value) : '—'}</td>
           <td class="num ${sgn(cmp.basketRet)}">${pc(cmp.basketRet)}</td><td class="num ${sgn(rel)}">${pp(rel)}</td><td class="num">${f2(cmp.basketCorr)}</td></tr>`;
       })(),
     ];
@@ -125,14 +125,14 @@ const NB = (() => {
     const rcAt = cmp.rolling.find(r => r.t === t) || rc[rc.length - 1];
     const beyond = cmp.divergence.filter(d => Math.abs(d.value) >= cfg.threshold).length;
     const cards = [
-      ['Divergence (F&O basket − NIFTY)', divAt ? `<span class="${sgn(divAt.value)}">${divAt.value >= 0 ? '+' : ''}${divAt.value.toFixed(2)}</span>` : '—'],
+      ['Divergence (Basket − NIFTY)', divAt ? `<span class="${sgn(divAt.value)}">${divAt.value >= 0 ? '+' : ''}${divAt.value.toFixed(2)}</span>` : '—'],
       [`Rolling corr. (${cfg.window})`, rcAt && rcAt.value != null ? rcAt.value.toFixed(2) : '—'],
       ['Directional agreement', cmp.agreement == null ? '—' : (cmp.agreement * 100).toFixed(1) + '%'],
       [`Beyond ±${cfg.threshold}`, `${beyond} / ${cmp.divergence.length} candles`],
     ];
     $('#cmpCards').innerHTML = cards.map(([a, v]) => `<div class="card"><div class="muted">${a}</div><div class="v">${v}</div></div>`).join('');
     $('#cmpNote').textContent = [
-      `Correlations use period returns on common timestamps (${cmp.nReturns} returns for F&O basket vs NIFTY).`,
+      `Correlations use period returns on common timestamps (${cmp.nReturns} returns for Basket vs NIFTY).`,
       cmp.missingNifty ? `${cmp.missingNifty} basket candle(s) without a NIFTY candle were excluded.` : '',
       cmp.baseMismatch ? 'NIFTY had no candle on the stocks’ start date, so it is rebased on its next candle.' : '',
     ].filter(Boolean).join(' ');

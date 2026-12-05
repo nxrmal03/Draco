@@ -35,6 +35,7 @@ const state = {
   ind: loadInd(),
   ema: load('ema', { on: true, len: 20 }),
   rsi: load('rsi', { on: true, len: 14 }),
+  scope: localStorage.getItem('nb.scope') === 'commod' ? 'commod' : 'fo', // which basket: F&O stocks | MCX commodities
   vol: load('vol', { on: true, len: 20, mult: 1.5 }),
 };
 const EMA_COLOR = '#ffd166';
@@ -129,7 +130,7 @@ function render() {
   else if (!c.index.length) showState('No timestamp where all selected stocks have data in this range.');
   else showState('');
 
-  const basketTitle = 'F&O basket';
+  const basketTitle = state.scope === 'commod' ? 'Commodity basket' : 'F&O basket';
   if (state.type === 'candle') {
     if (state.focus === 'BASKET') {
       const s = chart.addCandlestickSeries(candleOpts());
@@ -306,7 +307,7 @@ function renderLegend() {
   const nOn = state.on.NIFTY !== false;
   const members = STOCKS.filter(st => state.on[st.sym]).length;
   const items = [
-    `<label class="on"><span class="sw" style="background:${BASKET_COLOR};height:4px"></span>F&amp;O basket (${members} of ${STOCKS.length} stocks)</label>`,
+    `<label class="on"><span class="sw" style="background:${BASKET_COLOR};height:4px"></span>${state.scope === 'commod' ? 'Commodity basket' : 'F&amp;O basket'} (${members} of ${STOCKS.length})</label>`,
     `<label class="${nOn ? 'on' : ''}" title="Actual NIFTY 50 index, rebased to 100 like the basket"><input type="checkbox" data-sym="NIFTY" ${nOn ? 'checked' : ''}><span class="sw dashed"></span>NIFTY 50</label>`,
     `<label class="${state.ema.on ? 'on' : ''}" title="Exponential moving average of the basket (or of the selected stock in candle view)"><input type="checkbox" id="emaOn" ${state.ema.on ? 'checked' : ''}><span class="sw" style="background:${EMA_COLOR}"></span>EMA</label><input type="number" id="emaLen" class="ema-len" min="2" max="1000" step="1" value="${state.ema.len}" aria-label="EMA length">`,
     `<label class="${state.rsi.on ? 'on' : ''}" title="Wilder RSI pane under the chart (basket, or the selected stock in candle view)"><input type="checkbox" id="rsiOn" ${state.rsi.on ? 'checked' : ''}><span class="sw" style="background:${RSI_COLOR}"></span>RSI</label><input type="number" id="rsiLen" class="ema-len" min="2" max="200" step="1" value="${state.rsi.len}" aria-label="RSI length">`,
@@ -351,13 +352,16 @@ function renderTable(c) {
 }
 
 function renderNotes(c) {
-  $('#viewNote').innerHTML = `<b>F&amp;O liquidity basket</b> — top 50% of F&amp;O stocks by 63‑session average traded value; ${c.selected.length} selected, equal weight by default (edit in the table), normalized to 100%, chain‑linked from 100. Stocks without a candle in a period are left out of that period and the rest are re‑weighted.`;
+  $('#viewNote').innerHTML = state.scope === 'commod'
+    ? `<b>Commodity basket</b> — MCX futures: ${STOCKS.map(s => esc(s.sym)).join(', ')}. ${c.selected.length} selected, equal weight by default, normalized to 100%, chain‑linked from 100. ${state.interval === 'day' || state.interval === 'week' ? 'Daily history uses Kite continuous futures (front contract, rolled at expiry).' : 'Intraday uses the current front contract only, so history starts when that contract was listed.'} Contracts: ${Object.entries(state.data.contracts || {}).map(([k, v]) => `${esc(v.tradingsymbol)} (exp ${esc(v.expiry)})`).join(', ')}.`
+    : `<b>F&amp;O liquidity basket</b> — top 50% of F&amp;O stocks by 63‑session average traded value; ${c.selected.length} selected, equal weight by default (edit in the table), normalized to 100%, chain‑linked from 100. Stocks without a candle in a period are left out of that period and the rest are re‑weighted.`;
   const dropped = c.aligned.dropped.length;
   const errs = Object.keys(state.data.errors || {});
   $('#dataNote').textContent = [
     `${c.aligned.common.length} aligned candles`,
     dropped ? `${dropped} timestamp(s) skipped (fewer than half the stocks had a candle)` : '',
     errs.length ? `unavailable: ${errs.join(', ')}` : '',
+    ...Object.entries(state.data.warnings || {}).map(([k, m]) => `${k}: ${m}`),
     `source: Kite Connect · ${new Date(state.data.fetchedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true, day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })} IST`,
   ].filter(Boolean).join(' · ');
 }
@@ -401,7 +405,9 @@ async function loadData() {
   showState(days > 2000 ? 'Loading long history from Kite… this can take ~20 s (historical API is limited to 3 requests/second).' : 'Loading candles from Kite… (historical API is limited to 3 requests/second)');
   try {
     const fetchInterval = state.interval === 'week' ? 'day' : state.interval;
-    const d = await api(`/api/history?interval=${fetchInterval}&from=${from}&to=${to}`);
+    const scope = state.scope;
+    const d = await api(`/api/history?interval=${fetchInterval}&from=${from}&to=${to}${scope === 'commod' ? '&basket=commod' : ''}`);
+    if (scope !== state.scope) return; // basket switched while loading
     if (state.interval === 'week') {
       for (const s of Object.keys(d.series)) d.series[s] = Calc.resampleWeekly(d.series[s]);
       if (d.benchmark && d.benchmark.candles) d.benchmark.candles = Calc.resampleWeekly(d.benchmark.candles);
@@ -432,7 +438,7 @@ async function waitForUniverse() {
 
 async function refreshQuotes() {
   if (!state.connected) return;
-  try { state.quotes = (await api('/api/quote')).quotes; if (window.__last) renderTable(window.__last); }
+  try { state.quotes = (await api(`/api/quote${state.scope === 'commod' ? '?basket=commod' : ''}`)).quotes; if (window.__last) renderTable(window.__last); }
   catch (e) { if (e.code === 'SESSION_EXPIRED' || e.code === 'DISCONNECTED') handleError(e); }
 }
 
@@ -450,7 +456,20 @@ function segs(attr, cb) {
     cb(b.dataset[attr]);
   }));
 }
-segs('view', v => { state.view = v; render(); });
+segs('scope', v => {
+  if (v === state.scope) return;
+  state.scope = v; localStorage.setItem('nb.scope', v);
+  state.focus = 'BASKET'; state.data = null; state.quotes = {};
+  syncScopeUI(); clearSeries(); render(); loadData(); refreshQuotes();
+});
+function syncScopeUI() {
+  const c = state.scope === 'commod';
+  document.querySelectorAll('[data-scope]').forEach(b => b.classList.toggle('active', b.dataset.scope === state.scope));
+  $('#appTitle').innerHTML = c ? 'Commodity Basket · MCX gold, silver, copper, zinc, aluminium, crude oil' : 'F&amp;O Liquidity Basket · top 50% by traded value';
+  $('#univBadge').innerHTML = c ? 'MCX futures' : 'Top 50% of F&amp;O';
+  document.title = c ? 'Commodity Basket' : 'F&O Liquidity Basket';
+}
+syncScopeUI();
 segs('interval', v => {
   state.interval = v;
   const cap = MAX_DAYS[v];
