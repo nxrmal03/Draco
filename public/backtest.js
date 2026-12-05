@@ -20,7 +20,7 @@ const BT = (() => {
   const sgn = v => (v > 0 ? 'up' : v < 0 ? 'down' : '');
   const day = t => new Date((t + 19800) * 1000).toISOString().slice(0, 10);
   const fmtT = t => (state.interval === 'day' || state.interval === 'week') ? day(t)
-    : new Date((t + 19800) * 1000).toISOString().slice(0, 16).replace('T', ' ');
+    : `${day(t)} ${hhmm12(t + 19800)}`;
 
   // ---------- candle confirmation (no signal from a still-forming candle) ----------
   const INTERVAL_SEC = { '5minute': 300, '15minute': 900, '60minute': 3600 };
@@ -218,7 +218,7 @@ const BT = (() => {
     return LightweightCharts.createChart(el, {
       autoSize: true, layout: { background: { color: 'transparent' }, textColor: '#7d879a', fontSize: 11 },
       grid: { vertLines: { color: '#1a2130' }, horzLines: { color: '#1a2130' } },
-      rightPriceScale: { borderColor: '#232b3b' }, timeScale: { borderColor: '#232b3b', minBarSpacing: 0.001 }, handleScroll: false, handleScale: false,
+      rightPriceScale: { borderColor: '#232b3b' }, timeScale: { borderColor: '#232b3b', minBarSpacing: 0.001, tickMarkFormatter: tick12 }, handleScroll: false, handleScale: false,
     });
   }
   let eqSeries = null, ddSeries = null;

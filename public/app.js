@@ -39,13 +39,23 @@ const pct = (x, d = 2) => (x >= 0 ? '+' : '') + (x * 100).toFixed(d) + '%';
 const cls = x => (x > 0 ? 'up' : x < 0 ? 'down' : '');
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+// ---------- 12-hour time formatting (IST) ----------
+// `sec` is a chart time: unix seconds already shifted to IST wall-clock.
+function hhmm12(sec) {
+  const d = new Date(sec * 1000);
+  const h = d.getUTCHours(), m = d.getUTCMinutes();
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+}
+// Axis tick labels: 12-hour clock for intraday ticks, library defaults for day/month/year ticks.
+const tick12 = (time, type) => (type === 3 || type === 4) && typeof time === 'number' ? hhmm12(time) : null;
+
 // ---------- chart ----------
 const chart = LightweightCharts.createChart($('#chart'), {
   autoSize: true,
   layout: { background: { color: 'transparent' }, textColor: '#7d879a', fontSize: 11 },
   grid: { vertLines: { color: '#1a2130' }, horzLines: { color: '#1a2130' } },
   rightPriceScale: { borderColor: '#232b3b' },
-  timeScale: { borderColor: '#232b3b', timeVisible: true, secondsVisible: false },
+  timeScale: { borderColor: '#232b3b', timeVisible: true, secondsVisible: false, tickMarkFormatter: tick12 },
   crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
   localization: { timeFormatter: t => fmtTime(t) },
 });
@@ -54,10 +64,10 @@ let volumeSeries = null;
 const ind = DCFib.create(chart);
 let hostSeries = null; // series the Donchian/Fib overlay is drawn on
 
+// `t` is a chart time (already shifted to IST wall-clock by ist()), so no further offset here.
 function fmtTime(t) {
-  const d = new Date((t + 19800) * 1000); // display in IST
-  const date = d.toISOString().slice(0, 10);
-  return state.interval === 'day' || state.interval === 'week' ? date : `${date} ${d.toISOString().slice(11, 16)} IST`;
+  const date = new Date(t * 1000).toISOString().slice(0, 10);
+  return state.interval === 'day' || state.interval === 'week' ? date : `${date} ${hhmm12(t)} IST`;
 }
 
 // IST shift so the time axis shows exchange time.
@@ -244,7 +254,7 @@ function renderNotes(c) {
     `${c.aligned.common.length} aligned candles`,
     dropped ? `${dropped} timestamp(s) skipped (a selected stock had no candle)` : '',
     errs.length ? `unavailable: ${errs.join(', ')}` : '',
-    `source: Kite Connect · ${new Date(state.data.fetchedAt).toLocaleString()}`,
+    `source: Kite Connect · ${new Date(state.data.fetchedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true, day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })} IST`,
   ].filter(Boolean).join(' · ');
 }
 

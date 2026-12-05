@@ -144,7 +144,7 @@ const NB = (() => {
     return LightweightCharts.createChart(el, {
       autoSize: true, layout: { background: { color: 'transparent' }, textColor: '#7d879a', fontSize: 11 },
       grid: { vertLines: { color: '#1a2130' }, horzLines: { color: '#1a2130' } },
-      rightPriceScale: { borderColor: '#232b3b' }, timeScale: { borderColor: '#232b3b', minBarSpacing: 0.001, visible: true },
+      rightPriceScale: { borderColor: '#232b3b' }, timeScale: { borderColor: '#232b3b', minBarSpacing: 0.001, visible: true, tickMarkFormatter: tick12 },
       crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
       handleScroll: false, handleScale: false,
     });

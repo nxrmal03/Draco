@@ -81,7 +81,7 @@ const RotUI = (() => {
       autoSize: true, layout: { background: { color: 'transparent' }, textColor: '#7d879a', fontSize: 11 },
       grid: { vertLines: { color: '#1a2130' }, horzLines: { color: '#1a2130' } },
       rightPriceScale: { borderColor: '#232b3b', mode: log ? LightweightCharts.PriceScaleMode.Logarithmic : LightweightCharts.PriceScaleMode.Normal },
-      timeScale: { borderColor: '#232b3b', minBarSpacing: 0.001 }, handleScroll: false, handleScale: false,
+      timeScale: { borderColor: '#232b3b', minBarSpacing: 0.001, tickMarkFormatter: tick12 }, handleScroll: false, handleScale: false,
     });
   }
   function drawCharts() {
