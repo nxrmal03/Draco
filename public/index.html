@@ -128,6 +128,7 @@
   <section class="chart-card">
     <div class="legend" id="legend"></div>
     <div id="chart" class="chart"></div>
+    <div id="rsiPane" class="rsi-pane" hidden><span class="rsi-label" id="rsiLabel"></span><div id="rsiChart" class="rsi-chart"></div></div>
     <div id="chartState" class="chart-state"></div>
     <div id="tradeTip" class="tooltip trade-tip" hidden></div>
     <div id="levelChips" class="level-chips" role="group" aria-label="Indicator levels shown"></div>
@@ -240,6 +241,7 @@
     <div><h3>Donchian Channel</h3><p>Upper = highest <em>high</em>, Lower = lowest <em>low</em> of the last N candles of the selected timeframe, including the current candle and never later ones (same as TradingView’s <code>ta.highest</code>/<code>ta.lowest</code>). Basis = (Upper + Lower) / 2. No value is drawn until N candles exist. Drawn on the selected stock’s candles, or on the basket’s weighted OHLC, in rebased units.</p></div>
     <div><h3>Fibonacci levels</h3><p>Measured only between Basis (0) and Lower (1): <code>level = basis − (basis − lower) × ratio</code>, recomputed for every candle. Not drawn across the full channel. Indicator only — no signals or trades.</p></div>
     <div><h3>Candles</h3><p>Basket candles are approximate: weighted open/high/low assume all highs and lows coincide. Raw volumes of different stocks can't be added, so basket volume uses relative volume (RVOL).</p></div>
+    <div><h3>RSI</h3><p>Wilder RSI (default 14) on the closes of the series being drawn: the basket line / basket candles, or the selected stock. Average gain and loss start as the simple mean of the first N changes, then use Wilder smoothing (same as TradingView ta.rsi). Lines at 70 / 30 mark overbought / oversold.</p></div>
     <div><h3>Volume confirmation</h3><p>Each stock's RVOL = its candle volume ÷ the average of its previous N candles (current candle excluded). Basket RVOL = weight-averaged stock RVOLs. A candle is <b>volume confirmed</b> when basket RVOL ≥ the multiplier (default 20 candles, 1.5×). Bars show basket turnover (Σ close × volume); bright bars are confirmed, grey are not. NSE index volume is not used.</p></div>
   </div>
   <p class="fine">For information only; not investment advice.</p>

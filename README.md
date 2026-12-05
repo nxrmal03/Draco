@@ -59,6 +59,10 @@ Simulation only. It never sends orders to Zerodha. Open **⚑ Strategy**, tick *
 - **In-sample / out-of-sample:** set a split date (or click **70 / 30**). The two segments run independently from the same capital, and the dashboard compares them side by side. Tune on in-sample only, then judge on out-of-sample.
 - **Not implemented:** trailing stop-loss and live order execution.
 
+## RSI
+
+The pane under the chart shows Wilder RSI (default 14, editable in the legend) for the basket, or for the selected stock in candle view. It matches TradingView's ta.rsi: average gain and loss start as the simple mean of the first N changes, then use Wilder smoothing. Lines at 70 and 30 mark overbought and oversold. The pane shares the chart's time axis and crosshair.
+
 ## Position drawing tool
 
 Use **▲ Long** / **▼ Short** in the toolbar, then click the chart to place an entry. It starts with a 3% stop and a 2R target, 20 candles wide. Drag the target, stop or entry line to change it, drag the right end of the entry line to change the width, and drag inside the box to move it. Press Delete to remove the selected drawing and Esc to cancel. The label shows R:R and what happened on the loaded candles (target hit, stopped, or open with P&L). If one candle touches both levels, it counts as stopped. Drawings are saved in the browser per instrument and stored relative to the anchor candle's close, so they survive rebasing. This is only a drawing; no orders are placed.

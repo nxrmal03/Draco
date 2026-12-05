@@ -211,6 +211,22 @@
   }
 
   /**
+   * Wilder RSI (same as TradingView ta.rsi): average gain/loss seeded with the simple mean of the first
+   * n changes, then RMA. null until n changes exist. 100 when there are no losses.
+   */
+  function rsi(closes, n) {
+    const out = new Array(closes.length).fill(null);
+    let g = 0, l = 0;
+    for (let i = 1; i < closes.length; i++) {
+      const d = closes[i] - closes[i - 1], up = d > 0 ? d : 0, dn = d < 0 ? -d : 0;
+      if (i <= n) { g += up; l += dn; if (i < n) continue; g /= n; l /= n; }
+      else { g = (g * (n - 1) + up) / n; l = (l * (n - 1) + dn) / n; }
+      out[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
+    }
+    return out;
+  }
+
+  /**
    * Relative volume: v[i] / average(v[i-n .. i-1]). The average uses the n PREVIOUS candles only
    * (the current candle is not in its own baseline). null until n prior candles exist, or when
    * volume is missing / the baseline is zero.
@@ -255,5 +271,5 @@
 
   function zeros(symbols) { const o = {}; for (const s of symbols) o[s] = 0; return o; }
 
-  return { align, rebase, normalize, chainIndex, donchian, donchianSeries, fibLevels, resampleWeekly, pearson, rollingCorrelation, directionalAgreement, returns, ema, relVolume, basketVolume };
+  return { align, rebase, normalize, chainIndex, donchian, donchianSeries, fibLevels, resampleWeekly, pearson, rollingCorrelation, directionalAgreement, returns, ema, relVolume, basketVolume, rsi };
 });

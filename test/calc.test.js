@@ -151,3 +151,18 @@ test('basketVolume weights each stock RVOL and sums turnover on common timestamp
   assert.ok(Math.abs(bv[2].rvol - (0.75 * 2 + 0.25 * 1)) < 1e-12);
   assert.equal(bv[2].turnover, 10 * 200 + 20 * 50);
 });
+
+test('rsi matches Wilder smoothing', () => {
+  const c = [44.34, 44.09, 44.15, 43.61, 44.33, 44.83, 45.10, 45.42, 45.84, 46.08, 45.89, 46.03, 45.61, 46.28, 46.28, 46.00];
+  const r = C.rsi(c, 14);
+  assert.equal(r[13], null);
+  // independent: first avg = mean of first 14 changes
+  let g = 0, l = 0;
+  for (let i = 1; i <= 14; i++) { const d = c[i] - c[i - 1]; if (d > 0) g += d; else l -= d; }
+  g /= 14; l /= 14;
+  assert.ok(Math.abs(r[14] - (100 - 100 / (1 + g / l))) < 1e-9);
+  const d = c[15] - c[14]; const g2 = (g * 13 + Math.max(d, 0)) / 14, l2 = (l * 13 + Math.max(-d, 0)) / 14;
+  assert.ok(Math.abs(r[15] - (100 - 100 / (1 + g2 / l2))) < 1e-9);
+  assert.ok(Math.abs(r[14] - 70.46) < 0.05); // classic Wilder example ≈ 70.46
+  assert.equal(C.rsi([1, 2, 3, 4], 2)[3], 100);
+});

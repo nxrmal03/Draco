@@ -19,6 +19,7 @@ const state = {
   data: null, quotes: {}, connected: false,
   ind: loadInd(),
   ema: load('ema', { on: true, len: 20 }),
+  rsi: load('rsi', { on: true, len: 14 }),
   vol: load('vol', { on: true, len: 20, mult: 1.5 }),
 };
 const EMA_COLOR = '#ffd166';
@@ -55,7 +56,7 @@ const chart = LightweightCharts.createChart($('#chart'), {
   autoSize: true,
   layout: { background: { color: 'transparent' }, textColor: '#7d879a', fontSize: 11 },
   grid: { vertLines: { color: '#1a2130' }, horzLines: { color: '#1a2130' } },
-  rightPriceScale: { borderColor: '#232b3b' },
+  rightPriceScale: { borderColor: '#232b3b', minimumWidth: 72 },
   timeScale: { borderColor: '#232b3b', timeVisible: true, secondsVisible: false, tickMarkFormatter: tick12 },
   crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
   localization: { timeFormatter: t => fmtTime(t) },
@@ -105,7 +106,7 @@ function render() {
   clearSeries();
   renderLegend();
   renderTable(c);
-  if (!state.data) { window.__last = null; if (typeof BT !== 'undefined') BT.afterRender(null); if (typeof POS !== 'undefined') POS.attach(null); if (typeof NB !== 'undefined') NB.addOverlay(null); return; }
+  if (!state.data) { window.__last = null; if (typeof BT !== 'undefined') BT.afterRender(null); if (typeof POS !== 'undefined') POS.attach(null); drawRsi(null); if (typeof NB !== 'undefined') NB.addOverlay(null); return; }
   if (!c.available.length) return showState('No candles returned for this range and interval.');
   if (!c.selected.length) showState('Select at least one stock with a weight above 0 to build the basket.');
   else if (!c.index.length) showState('No timestamp where all selected stocks have data in this range.');
@@ -137,6 +138,7 @@ function render() {
   }
   if (typeof NB !== 'undefined') NB.addOverlay(c);
   addEma(c);
+  drawRsi(c);
   if (hostSeries) ind.attach(hostSeries);
   drawIndicators(c);
   chart.timeScale().fitContent();
@@ -190,6 +192,59 @@ function addEma(c) {
   seriesRefs.EMA = s;
 }
 
+// ---------- RSI pane (separate chart under the main chart, same bars, synced time axis) ----------
+const RSI_COLOR = '#b388ff';
+let rsiChart = null, rsiSeries = null, rsiSyncing = false;
+function ensureRsiChart() {
+  if (rsiChart) return;
+  rsiChart = LightweightCharts.createChart($('#rsiChart'), {
+    autoSize: true, layout: { background: { color: 'transparent' }, textColor: '#7d879a', fontSize: 11 },
+    grid: { vertLines: { color: '#1a2130' }, horzLines: { color: '#1a2130' } },
+    rightPriceScale: { borderColor: '#232b3b', minimumWidth: 72, scaleMargins: { top: 0.08, bottom: 0.08 } },
+    timeScale: { borderColor: '#232b3b', visible: false },
+    crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+    localization: { timeFormatter: t => fmtTime(t) },
+    handleScroll: false, handleScale: false,
+  });
+  rsiSeries = rsiChart.addLineSeries({ color: RSI_COLOR, lineWidth: 1.5, priceLineVisible: false, lastValueVisible: true,
+    autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }) });
+  rsiSeries.createPriceLine({ price: 70, color: '#f0505a', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: '' });
+  rsiSeries.createPriceLine({ price: 30, color: '#22c38e', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: '' });
+  rsiSeries.createPriceLine({ price: 50, color: '#4a5468', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted, axisLabelVisible: false, title: '' });
+  // Same bar indexes as the host series, so syncing the logical range keeps candles aligned.
+  chart.timeScale().subscribeVisibleLogicalRangeChange(r => {
+    if (!r || rsiSyncing || $('#rsiPane').hidden) return;
+    rsiSyncing = true; try { rsiChart.timeScale().setVisibleLogicalRange(r); } finally { rsiSyncing = false; }
+  });
+  chart.subscribeCrosshairMove(param => {
+    if ($('#rsiPane').hidden || !window.__rsi) return;
+    const v = param.time != null && param.point ? window.__rsi.get(param.time) : null;
+    try { v != null ? rsiChart.setCrosshairPosition(v, param.time, rsiSeries) : rsiChart.clearCrosshairPosition(); } catch { /* ignore */ }
+    setRsiLabel(v != null ? v : window.__rsiLast);
+  });
+}
+function setRsiLabel(v) {
+  $('#rsiLabel').innerHTML = `RSI ${state.rsi.len} <b style="color:${RSI_COLOR}">${v == null ? '—' : v.toFixed(2)}</b>` +
+    (v == null ? '' : v >= 70 ? ' <span class="down">overbought</span>' : v <= 30 ? ' <span class="up">oversold</span>' : '');
+}
+function drawRsi(c) {
+  const pane = $('#rsiPane');
+  window.__rsi = null;
+  if (!c || !state.rsi.on || !hostSeries) { pane.hidden = true; return; }
+  const pts = state.type === 'candle' && state.focus !== 'BASKET'
+    ? (c.rebased[state.focus] || []).map(p => ({ t: p.t, v: p.value }))
+    : c.index.map(p => ({ t: p.t, v: p.value }));
+  if (!pts.length) { pane.hidden = true; return; }
+  pane.hidden = false;
+  ensureRsiChart();
+  const r = Calc.rsi(pts.map(p => p.v), state.rsi.len);
+  rsiSeries.setData(pts.map((p, i) => (r[i] == null ? { time: ist(p.t) } : { time: ist(p.t), value: r[i] })));
+  window.__rsi = new Map(pts.map((p, i) => [ist(p.t), r[i]]));
+  window.__rsiLast = r[r.length - 1];
+  setRsiLabel(window.__rsiLast);
+  requestAnimationFrame(() => { const lr = chart.timeScale().getVisibleLogicalRange(); if (lr) rsiChart.timeScale().setVisibleLogicalRange(lr); });
+}
+
 function candleOpts() {
   return { upColor: '#22c38e', downColor: '#f0505a', borderVisible: false, wickUpColor: '#22c38e', wickDownColor: '#f0505a', priceLineVisible: false };
 }
@@ -228,6 +283,7 @@ function renderLegend() {
     `<label class="on"><span class="sw" style="background:${BASKET_COLOR};height:4px"></span>${state.view === 'basket' ? `Basket (${members} stock${members === 1 ? '' : 's'})` : 'Partial Nifty contrib.'}</label>`,
     `<label class="${nOn ? 'on' : ''}" title="Actual NIFTY 50 index, rebased to 100 like the basket"><input type="checkbox" data-sym="NIFTY" ${nOn ? 'checked' : ''}><span class="sw dashed"></span>NIFTY 50</label>`,
     `<label class="${state.ema.on ? 'on' : ''}" title="Exponential moving average of the basket (or of the selected stock in candle view)"><input type="checkbox" id="emaOn" ${state.ema.on ? 'checked' : ''}><span class="sw" style="background:${EMA_COLOR}"></span>EMA</label><input type="number" id="emaLen" class="ema-len" min="2" max="1000" step="1" value="${state.ema.len}" aria-label="EMA length">`,
+    `<label class="${state.rsi.on ? 'on' : ''}" title="Wilder RSI pane under the chart (basket, or the selected stock in candle view)"><input type="checkbox" id="rsiOn" ${state.rsi.on ? 'checked' : ''}><span class="sw" style="background:${RSI_COLOR}"></span>RSI</label><input type="number" id="rsiLen" class="ema-len" min="2" max="200" step="1" value="${state.rsi.len}" aria-label="RSI length">`,
     `<label class="${state.vol.on ? 'on' : ''}" title="Basket volume bars (turnover). Bright = volume confirmed: weighted relative volume ≥ the multiplier vs its own previous-N average"><input type="checkbox" id="volOn" ${state.vol.on ? 'checked' : ''}><span class="sw" style="background:#22c38e"></span>Vol confirm</label><input type="number" id="volLen" class="ema-len" min="2" max="500" step="1" value="${state.vol.len}" aria-label="Relative volume length" title="RVOL lookback (candles)"><input type="number" id="volMult" class="ema-len" min="0.5" max="10" step="0.1" value="${state.vol.mult}" aria-label="Volume confirmation multiplier" title="Confirmed when RVOL ≥ this">${volReadout(window.__last)}`,
     '<span class="legend-sep">Basket includes:</span>',
   ];
@@ -440,6 +496,12 @@ document.addEventListener('change', e => {
   if (e.target.id === 'emaLen') {
     const n = Math.round(Number(e.target.value));
     if (Number.isFinite(n) && n >= 2 && n <= 1000) { state.ema.len = n; save('ema', state.ema); render(); } else e.target.value = state.ema.len;
+    return;
+  }
+  if (e.target.id === 'rsiOn') { state.rsi.on = e.target.checked; save('rsi', state.rsi); render(); return; }
+  if (e.target.id === 'rsiLen') {
+    const n = Math.round(Number(e.target.value));
+    if (Number.isFinite(n) && n >= 2 && n <= 200) { state.rsi.len = n; save('rsi', state.rsi); render(); } else e.target.value = state.rsi.len;
     return;
   }
   if (e.target.id === 'volOn') { state.vol.on = e.target.checked; save('vol', state.vol); render(); return; }
