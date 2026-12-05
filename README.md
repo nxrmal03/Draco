@@ -40,6 +40,12 @@ Weights are a frozen **16 Nov 2026 snapshot**. You can edit them in the UI; edit
 ## NIFTY 50 benchmark
 The actual **NIFTY 50 index** (Kite `INDICES` segment, never NIFTYBEES) is fetched with the same interval and range as the stocks. It is rebased to 100 at the basket's start candle, the same method as the basket. The line view shows **one combined basket line** (the selected stocks, weight‑normalized) against a red NIFTY 50 line. The comparison panel shows rebased values and prices (at the cursor or the latest candle), period returns, out/under‑performance in pp, Pearson correlation of returns, directional agreement, a divergence pane (basket − NIFTY, green/red, ± threshold) and a trailing rolling correlation (default 20 candles). Everything is computed over the full loaded period, so zooming or panning doesn't change any value.
 
+## Relative-strength rotation (basket vs NIFTY 50)
+The engine is `public/rotation.js` (tested in `test/rotation.test.js`) and the panel is `public/rotation-ui.js`. The strategy holds the Top‑3 basket while the basket ÷ NIFTY ratio is above its SMA (with an optional hysteresis band), and otherwise holds NIFTY 50 or cash.
+- **Timing:** the signal is taken at a close and executed at the next close, so there is no look‑ahead.
+- **Costs:** a cost % per side is charged on every switch.
+- **Comparison:** results are shown against buy & hold basket and buy & hold NIFTY (total return, CAGR, max drawdown, volatility, Sharpe, switches, time in basket). An optional in‑sample / out‑of‑sample split is available. Simulation only.
+
 ## Strategy backtest: Donchian Fib 0.786 – Bullish Crossover
 Simulation only. It never sends orders to Zerodha. Open **⚑ Strategy**, tick *Enable strategy*, and pick an instrument. To test the full history, load a long range (e.g. **Max**).
 

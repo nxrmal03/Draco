@@ -84,6 +84,7 @@ const NB = (() => {
       seriesRefs.NIFTY = s; // removed with the other series on the next render
     }
     renderPanel();
+    if (typeof RotUI !== 'undefined') RotUI.update(cmp);
   }
 
   // ---------- comparison panel ----------
