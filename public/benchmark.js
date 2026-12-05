@@ -77,7 +77,7 @@ const NB = (() => {
     cmp = c ? compute(c) : null;
     if (cmp && !cmp.error && shown()) {
       const s = chart.addLineSeries({
-        color: COLOR, lineWidth: 3, lineStyle: LightweightCharts.LineStyle.Dashed,
+        color: COLOR, lineWidth: 3, lineStyle: LightweightCharts.LineStyle.Solid,
         title: 'NIFTY 50', priceLineVisible: false, lastValueVisible: true, crosshairMarkerRadius: 3,
       });
       s.setData(cmp.nifty.map(p => ({ time: ist(p.t), value: p.value })));
