@@ -284,7 +284,99 @@
     });
   }
 
+  // ---------- expected move (energy futures) ----------
+  const DAY = 86400000;
+  /** IST calendar date 'YYYY-MM-DD' of unix seconds. */
+  function istDate(t) { return new Date((t + 19800) * 1000).toISOString().slice(0, 10); }
+  const isWeekday = ms => { const d = new Date(ms).getUTCDay(); return d !== 0 && d !== 6; };
+
+  /** MCX natural gas expiry (m = 1..12): 4 business days (Mon–Fri) before the 1st of the next month. Holidays ignored. */
+  function ngExpiry(y, m) {
+    let d = Date.UTC(y, m, 1), n = 0; // JS month m (0-based) = the next month
+    while (n < 4) { d -= DAY; if (isWeekday(d)) n++; }
+    return new Date(d).toISOString().slice(0, 10);
+  }
+
+  /**
+   * Indexes of possible roll candles around each contract expiry (expiryFn(y, m) -> 'YYYY-MM-DD'): the candle on the
+   * expiry date and the first candle after it. Kite's continuous series usually switches contract the day after
+   * expiry but sometimes on the expiry day itself, so both are treated as roll candles.
+   */
+  function rollIndexes(candles, expiryFn) {
+    const out = new Set();
+    for (let i = 1; i < candles.length; i++) {
+      const a = istDate(candles[i - 1].t), b = istDate(candles[i].t);
+      let y = +a.slice(0, 4), m = +a.slice(5, 7);
+      for (let k = 0; k < 3; k++) {
+        const e = expiryFn(y, m);
+        if (e >= a && e <= b) { out.add(i); break; }
+        if (++m > 12) { m = 1; y++; }
+      }
+    }
+    return out;
+  }
+
+  /** Group candles into IST calendar-day sessions: [{date, t, o, h, l, c, from, to}] (from/to = candle indexes). */
+  function sessions(candles) {
+    const out = [];
+    candles.forEach((k, i) => {
+      const date = istDate(k.t), s = out[out.length - 1];
+      if (!s || s.date !== date) out.push({ date, t: k.t, o: k.o, h: k.h, l: k.l, c: k.c, from: i, to: i });
+      else { s.h = Math.max(s.h, k.h); s.l = Math.min(s.l, k.l); s.c = k.c; s.to = i; }
+    });
+    return out;
+  }
+
+  /**
+   * Session returns and rolling volatility for an expected-move band.
+   * r[j] = c[j]/c[j-1] − 1, except roll sessions (in `rolls`) use c[j]/o[j] − 1 so the contract-switch gap
+   * is not counted as a move. sigma[i] = sample stdev of r over the n sessions ending at i: known at
+   * session i's close and used for session i+1 (no look-ahead). null until n returns exist.
+   */
+  function sessionVol(sess, n, rolls) {
+    const r = sess.map((s, j) => (j === 0 ? null : rolls && rolls.has(j) ? s.c / s.o - 1 : s.c / sess[j - 1].c - 1));
+    const sigma = new Array(sess.length).fill(null);
+    for (let i = n; i < sess.length; i++) {
+      let m = 0, v = 0;
+      for (let j = i - n + 1; j <= i; j++) m += r[j];
+      m /= n;
+      for (let j = i - n + 1; j <= i; j++) v += (r[j] - m) ** 2;
+      sigma[i] = Math.sqrt(v / (n - 1));
+    }
+    return { r, sigma };
+  }
+
+  /** Day of month of the n-th given weekday (0 = Sun) in month m (1..12). */
+  function nthWeekday(y, m, wd, n) { const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(); return 1 + ((wd - first + 7) % 7) + 7 * (n - 1); }
+  /** Unix seconds of a US Eastern wall-clock time on date 'YYYY-MM-DD' (DST: 2nd Sunday of March to 1st Sunday of November). */
+  function etToUnix(date, hh, mm) {
+    const y = +date.slice(0, 4), m = +date.slice(5, 7), d = +date.slice(8, 10), md = m * 100 + d;
+    const dst = md >= 300 + nthWeekday(y, 3, 0, 2) && md < 1100 + nthWeekday(y, 11, 0, 1);
+    return Date.UTC(y, m - 1, d, hh + (dst ? 4 : 5), mm) / 1000;
+  }
+  /**
+   * Scheduled EIA weekly report times (unix seconds) between from and to:
+   * 'gas' = natural gas storage report, Thursday 10:30 AM ET (Thanksgiving week: Wednesday 12:00 PM ET);
+   * 'oil' = petroleum status report, Wednesday 10:30 AM ET. Other holiday shifts are not modelled.
+   */
+  function eiaTimes(kind, from, to) {
+    const out = [];
+    for (let d = Math.floor((from - 2 * 86400) / 86400) * DAY; d <= to * 1000 + DAY; d += DAY) {
+      const dt = new Date(d), wd = dt.getUTCDay(), date = dt.toISOString().slice(0, 10);
+      let t = null;
+      if (kind === 'oil' && wd === 3) t = etToUnix(date, 10, 30);
+      if (kind === 'gas') {
+        const y = dt.getUTCFullYear(), thanks = dt.getUTCMonth() === 10 ? nthWeekday(y, 11, 4, 4) : 0;
+        if (wd === 4 && dt.getUTCDate() !== thanks) t = etToUnix(date, 10, 30);
+        if (wd === 3 && thanks && dt.getUTCDate() === thanks - 1) t = etToUnix(date, 12, 0);
+      }
+      if (t != null && t >= from && t <= to) out.push(t);
+    }
+    return out;
+  }
+
   function zeros(symbols) { const o = {}; for (const s of symbols) o[s] = 0; return o; }
 
-  return { align, rebase, normalize, chainIndex, donchian, donchianSeries, fibLevels, resampleWeekly, pearson, rollingCorrelation, directionalAgreement, returns, ema, relVolume, basketVolume, rsi };
+  return { align, rebase, normalize, chainIndex, donchian, donchianSeries, fibLevels, resampleWeekly, pearson, rollingCorrelation, directionalAgreement, returns, ema, relVolume, basketVolume, rsi,
+    istDate, ngExpiry, rollIndexes, sessions, sessionVol, nthWeekday, etToUnix, eiaTimes };
 });

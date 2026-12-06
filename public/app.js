@@ -112,6 +112,7 @@ function clearSeries() {
   for (const s of Object.values(seriesRefs)) chart.removeSeries(s);
   if (volumeSeries) chart.removeSeries(volumeSeries);
   seriesRefs = {}; volumeSeries = null;
+  $('#emReadout').innerHTML = ''; // energy readout (energy.js) is refilled by render()
 }
 
 // ---------- computation ----------
@@ -140,7 +141,7 @@ function render() {
   clearSeries();
   renderLegend();
   renderTable(c);
-  if (!state.data) { window.__last = null; if (typeof BT !== 'undefined') BT.afterRender(null); if (typeof POS !== 'undefined') POS.attach(null); drawRsi(null); if (typeof NB !== 'undefined') NB.addOverlay(null); return; }
+  if (!state.data) { window.__last = null; if (typeof BT !== 'undefined') BT.afterRender(null); if (typeof POS !== 'undefined') POS.attach(null); drawRsi(null); if (typeof NB !== 'undefined') NB.addOverlay(null); if (typeof EM !== 'undefined') EM.draw(null); return; }
   if (!c.available.length) return showState('No candles returned for this range and interval.');
   if (!c.selected.length) showState('Select at least one stock with a weight above 0 to build the basket.');
   else if (!c.index.length) showState('No timestamp where all selected stocks have data in this range.');
@@ -172,6 +173,7 @@ function render() {
   }
   if (typeof NB !== 'undefined') NB.addOverlay(c);
   addEma(c);
+  if (typeof EM !== 'undefined') EM.draw(c);
   drawRsi(c);
   if (hostSeries) ind.attach(hostSeries);
   drawIndicators(c);
@@ -328,9 +330,10 @@ function renderLegend() {
     `<label class="${state.ema.on ? 'on' : ''}" title="Exponential moving average of the basket (or of the selected stock in candle view)"><input type="checkbox" id="emaOn" ${state.ema.on ? 'checked' : ''}><span class="sw" style="background:${EMA_COLOR}"></span>EMA</label><input type="number" id="emaLen" class="ema-len" min="2" max="1000" step="1" value="${state.ema.len}" aria-label="EMA length">`,
     `<label class="${state.rsi.on ? 'on' : ''}" title="Wilder RSI pane under the chart (basket, or the selected stock in candle view)"><input type="checkbox" id="rsiOn" ${state.rsi.on ? 'checked' : ''}><span class="sw" style="background:${RSI_COLOR}"></span>RSI</label><input type="number" id="rsiLen" class="ema-len" min="2" max="200" step="1" value="${state.rsi.len}" aria-label="RSI length">`,
     `<label class="${state.vol.on ? 'on' : ''}" title="Basket volume bars (turnover). Bright = volume confirmed: weighted relative volume ≥ the multiplier vs its own previous-N average"><input type="checkbox" id="volOn" ${state.vol.on ? 'checked' : ''}><span class="sw" style="background:#22c38e"></span>Vol confirm</label><input type="number" id="volLen" class="ema-len" min="2" max="500" step="1" value="${state.vol.len}" aria-label="Relative volume length" title="RVOL lookback (candles)"><input type="number" id="volMult" class="ema-len" min="0.5" max="10" step="0.1" value="${state.vol.mult}" aria-label="Volume confirmation multiplier" title="Confirmed when RVOL ≥ this">${volReadout(window.__last)}`,
+    typeof EM !== 'undefined' ? EM.legendHtml() : '',
     '<span class="legend-sep">Members: edit in the weights table →</span>',
   ];
-  $('#legend').innerHTML = items.join('');
+  $('#legend').innerHTML = items.filter(Boolean).join('');
 }
 
 function renderTable(c) {
