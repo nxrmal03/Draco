@@ -25,7 +25,7 @@ npm start
 The same handler runs as one Vercel function (`api/index.js`). Static files in `public/` come from Vercel's CDN. `vercel.json` rewrites `/api`, `/auth` and `/gate` to the function. Serverless instances don't share memory, so the Kite session, the login `state`, the F&O universe and the login‑attempt counters live in **Upstash Redis**, called over its REST API (still zero npm dependencies). On Vercel the server refuses to run without both a Redis store and `APP_PASSWORD`.
 
 1. Push this repo to GitHub, then in Vercel: **Add New → Project → import the repo**. Framework preset: **Other**. No build command.
-2. In the project: **Storage → Upstash for Redis → create (free plan) and connect** to the project. That adds `KV_REST_API_URL` / `KV_REST_API_TOKEN` (or set `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` yourself).
+2. In the project: **Storage → Upstash for Redis → create (free plan, region Mumbai / ap-south-1) and connect** to the project. The function runs in Mumbai (`bom1`, near Kite's servers), so keep Redis there too. That adds `KV_REST_API_URL` / `KV_REST_API_TOKEN` (or set `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` yourself).
 3. **Settings → Environment Variables**: add `KITE_API_KEY`, `KITE_API_SECRET` and `APP_PASSWORD` (a long passphrase). Enter them yourself; never commit them.
 4. Redeploy. Open `https://<project>.vercel.app`, unlock with the password, then **Connect Zerodha**.
 5. On <https://developers.kite.trade/apps>, set the app's **Redirect URL** to `https://<project>.vercel.app/auth/callback`. A Kite app has one redirect URL, so while it points at Vercel, local login at `127.0.0.1:5180` won't work (switch it back to use the local server).
