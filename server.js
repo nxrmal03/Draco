@@ -340,7 +340,7 @@ function dropRollSpikes(k) {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 
 // Same handler for the local server and the Vercel function. On Vercel, static files are served by the
-// CDN from public/ and only /api, /auth and /gate reach this function (vercel.json rewrites).
+// CDN from public/ and only /api, /auth and /gate reach this function (vercel.json routes).
 async function handler(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const p = url.pathname;

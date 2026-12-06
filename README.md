@@ -22,7 +22,7 @@ npm start
 
 ## Deploy to Vercel
 
-The same handler runs as one Vercel function (`api/index.js`). Static files in `public/` come from Vercel's CDN. `vercel.json` rewrites `/api`, `/auth` and `/gate` to the function. Serverless instances don't share memory, so the Kite session, the login `state`, the F&O universe and the login‑attempt counters live in **Upstash Redis**, called over its REST API (still zero npm dependencies). On Vercel the server refuses to run without both a Redis store and `APP_PASSWORD`.
+The same handler runs as one Vercel function (`api/index.js`). Static files in `public/` come from Vercel's CDN. `vercel.json` uses explicit `builds` + `routes` (so Vercel's framework auto‑detection is off; it otherwise mistook `public/app.js` for a server) and routes `/api`, `/auth` and `/gate` to the function. Serverless instances don't share memory, so the Kite session, the login `state`, the F&O universe and the login‑attempt counters live in **Upstash Redis**, called over its REST API (still zero npm dependencies). On Vercel the server refuses to run without both a Redis store and `APP_PASSWORD`.
 
 1. Push this repo to GitHub, then in Vercel: **Add New → Project → import the repo**. Framework preset: **Other**. No build command.
 2. In the project: **Storage → Upstash for Redis → create (free plan, region Mumbai / ap-south-1) and connect** to the project. The function runs in Mumbai (`bom1`, near Kite's servers), so keep Redis there too. That adds `KV_REST_API_URL` / `KV_REST_API_TOKEN` (or set `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` yourself).
@@ -31,7 +31,7 @@ The same handler runs as one Vercel function (`api/index.js`). Static files in `
 5. On <https://developers.kite.trade/apps>, set the app's **Redirect URL** to `https://<project>.vercel.app/auth/callback`. A Kite app has one redirect URL, so while it points at Vercel, local login at `127.0.0.1:5180` won't work (switch it back to use the local server).
 
 Notes:
-- `maxDuration` is 300 s (Vercel's Fluid Compute limit on Hobby, on by default for new projects). A 1‑year F&O basket load is ~100 history requests at Kite's 3/s, so ~35 s. If a deploy is refused because of `maxDuration`, enable Fluid Compute in the project settings, or lower it to 60 and use shorter ranges.
+- Function time limit: with Fluid Compute (on by default for new projects; **Settings → Functions**) Hobby functions get 300 s. A 1‑year F&O basket load is ~100 history requests at Kite's 3/s, so ~35 s. Without Fluid Compute the Hobby default is 10 s and long loads time out.
 - The F&O universe build (~70 s) runs in 25 s slices: each `/api/universe` poll from the page runs one slice and saves progress to Redis, so it never needs one long request.
 - Kite Connect is for your own use. Keep the deployment password‑protected and don't share the data.
 
