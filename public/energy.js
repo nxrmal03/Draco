@@ -6,7 +6,7 @@
 const EM = (() => {
   const SYMS = {
     NATURALGAS: { eia: 'gas', eiaName: 'EIA gas storage report', roll: Calc.ngExpiry },
-    CRUDEOIL: { eia: 'oil', eiaName: 'EIA petroleum status report', roll: null },
+    CRUDEOIL: { eia: 'oil', eiaName: 'EIA petroleum status report', roll: Calc.crudeExpiry },
   };
   const STEP = { '5minute': 300, '15minute': 900, '60minute': 3600 };
   const COLOR = '#4dabf7', EIA_COLOR = '#ffb84d';
@@ -91,10 +91,12 @@ const EM = (() => {
   }
 
   // Band for each candle = reference × (1 ± k·σ), σ from sessions before it; reference = previous session close
-  // (on a natural gas roll day, that day's open, because the previous close belongs to the old contract).
+  // (on an unadjusted roll day, that day's open, because the previous close belongs to the old contract).
   function band(sym, meta, pts, raw, g, intraday) {
     const sess = Calc.sessions(raw);
-    const rolls = !intraday && meta.roll ? Calc.rollIndexes(raw, meta.roll) : null; // daily continuous series only
+    // Daily data are normally back-adjusted at load (app.js); if not, treat roll candles as close / open.
+    const adjusted = !!(state.data.adjusted && state.data.adjusted[sym] != null);
+    const rolls = !intraday && !adjusted && meta.roll ? Calc.rollIndexes(raw, meta.roll) : null;
     const { r, sigma } = Calc.sessionVol(sess, cfg.len, rolls);
     const ref = j => (rolls && rolls.has(j) ? sess[j].o : sess[j - 1].c);
     const k = cfg.k, byDate = new Map(sess.map((s, j) => [s.date, j]));
@@ -116,7 +118,7 @@ const EM = (() => {
     const nowIst = new Date(Date.now() + 19800000), mins = nowIst.getUTCHours() * 60 + nowIst.getUTCMinutes(), wd = nowIst.getUTCDay();
     const live = last.date === nowIst.toISOString().slice(0, 10) && wd >= 1 && wd <= 5 && mins >= 540 && mins < 1435;
     const sg = live ? (n > 0 ? sigma[n - 1] : null) : sigma[n], base = live ? (n > 0 ? ref(n) : null) : last.c;
-    const label = `<b style="color:${COLOR}">Expected move · ${sym}</b> <span class="muted">${cfg.len}-session σ${rolls ? ', roll-adjusted' : !intraday && sym === 'CRUDEOIL' ? ', incl. roll gaps' : ''}</span>`;
+    const label = `<b style="color:${COLOR}">Expected move · ${sym}</b> <span class="muted">${cfg.len}-session σ${adjusted ? ', back-adjusted' : rolls ? ', roll-adjusted' : !intraday ? ', incl. roll gaps' : ''}</span>`;
     if (sg == null || base == null) return `${label} <span class="muted">needs ${cfg.len + 1} sessions, ${sess.length} loaded — load a longer range.</span>`;
     const lv = m => [base * (1 - m * sg), base * (1 + m * sg)];
     const [lo, hi] = lv(k);

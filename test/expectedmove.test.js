@@ -52,3 +52,26 @@ test('EIA report times: gas on Thursday (Wednesday noon in Thanksgiving week), o
   assert.deepEqual(C.eiaTimes('gas', from, to), [utc('2026-11-19T15:30:00Z'), utc('2026-11-25T17:00:00Z'), utc('2026-12-03T15:30:00Z')]);
   assert.deepEqual(C.eiaTimes('oil', from, to), [utc('2026-11-18T15:30:00Z'), utc('2026-11-25T15:30:00Z'), utc('2026-12-02T15:30:00Z')]);
 });
+
+test('MCX crude oil expiry: one business day before NYMEX WTI last trading day', () => {
+  assert.equal(C.crudeExpiry(2026, 12), '2026-12-18'); // Kite CRUDEOIL26DECFUT
+  assert.equal(C.crudeExpiry(2020, 4), '2020-04-20');  // the April 2020 contract
+});
+
+test('back-adjust removes the contract-switch gap and keeps the latest prices', () => {
+  // Kite switches the day after expiry (28 Dec): 101 -> 110 gap on the 29th is the roll.
+  const a = [day('2026-12-24', 100, 100), day('2026-12-28', 100.5, 101), day('2026-12-29', 110, 111), day('2026-12-30', 111, 112)];
+  const r = C.backAdjust(a, C.ngExpiry), f = 110 / 101;
+  assert.equal(r.rolls.length, 1); assert.equal(r.rolls[0].t, a[2].t);
+  assert.ok(Math.abs(r.candles[1].c - 101 * f) < 1e-9 && Math.abs(r.candles[0].c - 100 * f) < 1e-9);
+  assert.deepEqual([r.candles[2].c, r.candles[3].c], [111, 112]);
+  assert.ok(Math.abs(r.candles[2].c / r.candles[1].c - 111 / 110) < 1e-12); // switch-day return = close / open
+  // Kite switches on the expiry day itself: the gap is on the 28th.
+  const b = [day('2026-12-24', 100, 100), day('2026-12-28', 110, 111), day('2026-12-29', 111.2, 112)];
+  const rb = C.backAdjust(b, C.ngExpiry);
+  assert.equal(rb.rolls.length, 1); assert.equal(rb.rolls[0].t, b[1].t);
+  assert.ok(Math.abs(rb.candles[0].c - 110) < 1e-9);
+  // no expiry in range: unchanged
+  const c = [day('2026-12-01', 1, 1), day('2026-12-02', 1, 2)];
+  assert.equal(C.backAdjust(c, C.ngExpiry).candles[0], c[0]);
+});

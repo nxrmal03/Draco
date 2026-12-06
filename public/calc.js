@@ -316,6 +316,46 @@
     return out;
   }
 
+  /**
+   * MCX crude oil expiry (m = 1..12): one business day before the NYMEX WTI last trading day, which is 3 business
+   * days before the 25th (4 if the 25th is not a business day; 25 Dec never is). Weekends and Christmas only;
+   * other holidays are ignored. Matches Kite's CRUDEOIL26DECFUT (2026-12-18) and the April 2020 contract (2020-04-20).
+   */
+  function crudeExpiry(y, m) {
+    const d25 = Date.UTC(y, m - 1, 25);
+    let d = d25, n = 0;
+    const need = isWeekday(d25) && m !== 12 ? 3 : 4;
+    while (n < need) { d -= DAY; if (isWeekday(d)) n++; }
+    do { d -= DAY; } while (!isWeekday(d));
+    return new Date(d).toISOString().slice(0, 10);
+  }
+
+  /**
+   * Ratio back-adjusted continuous futures. Kite's continuous daily series switches to the next contract on the
+   * expiry day or the day after, which shows up as a price jump. For each expiry, the switch candle is whichever of
+   * those two candles has the larger overnight gap |ln(open / previous close)|. Every earlier candle is multiplied by
+   * open / previous close at the switch, so the latest prices stay the real current-contract prices and only the
+   * contract-switch gaps are removed. Volume is unchanged. Returns { candles, rolls: [{ t, factor }] }.
+   */
+  function backAdjust(candles, expiryFn) {
+    const flagged = [...rollIndexes(candles, expiryFn)].sort((a, b) => a - b);
+    const gap = i => Math.abs(Math.log(candles[i].o / candles[i - 1].c));
+    const switches = new Set();
+    for (let g = 0; g < flagged.length; g++) {
+      let best = flagged[g];
+      while (g + 1 < flagged.length && flagged[g + 1] === flagged[g] + 1) { g++; if (gap(flagged[g]) > gap(best)) best = flagged[g]; }
+      switches.add(best);
+    }
+    const out = new Array(candles.length), rolls = [];
+    let f = 1;
+    for (let i = candles.length - 1; i >= 0; i--) {
+      const k = candles[i];
+      out[i] = f === 1 ? k : { ...k, o: k.o * f, h: k.h * f, l: k.l * f, c: k.c * f };
+      if (switches.has(i) && i > 0) { const r = k.o / candles[i - 1].c; rolls.push({ t: k.t, factor: r }); f *= r; }
+    }
+    return { candles: out, rolls: rolls.reverse() };
+  }
+
   /** Group candles into IST calendar-day sessions: [{date, t, o, h, l, c, from, to}] (from/to = candle indexes). */
   function sessions(candles) {
     const out = [];
@@ -378,5 +418,5 @@
   function zeros(symbols) { const o = {}; for (const s of symbols) o[s] = 0; return o; }
 
   return { align, rebase, normalize, chainIndex, donchian, donchianSeries, fibLevels, resampleWeekly, pearson, rollingCorrelation, directionalAgreement, returns, ema, relVolume, basketVolume, rsi,
-    istDate, ngExpiry, rollIndexes, sessions, sessionVol, nthWeekday, etToUnix, eiaTimes };
+    istDate, ngExpiry, crudeExpiry, rollIndexes, backAdjust, sessions, sessionVol, nthWeekday, etToUnix, eiaTimes };
 });
