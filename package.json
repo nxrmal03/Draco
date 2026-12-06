@@ -1,9 +1,9 @@
 {
-  "name": "nifty-basket-dashboard",
+  "name": "draco",
   "private": true,
   "version": "1.0.0",
   "type": "commonjs",
-  "description": "Weighted Nifty 50 top-12 basket dashboard on Zerodha Kite Connect",
+  "description": "DRACO: stock and commodity basket charting dashboard on Zerodha Kite Connect",
   "engines": { "node": ">=18" },
   "scripts": {
     "start": "node server.js",

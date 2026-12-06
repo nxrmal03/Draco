@@ -1,6 +1,6 @@
-# Nifty Top‑3 Basket Dashboard
+# DRACO
 
-A dark, charting‑platform‑style dashboard that charts a weighted basket of the 3 largest Nifty 50 stocks (HDFC Bank, ICICI Bank, Reliance Industries) from **Zerodha Kite Connect** data. Zero npm dependencies (Node ≥ 18). The chart library (lightweight‑charts 4.1.3) loads from unpkg.
+A dark, charting‑platform‑style dashboard for weighted stock and commodity baskets (F&O liquidity basket, Futuristic theme basket, MCX commodity basket), built on **Zerodha Kite Connect** data. Zero npm dependencies (Node ≥ 18). The chart library (lightweight‑charts 4.1.3) loads from unpkg.
 
 ## Configure credentials
 

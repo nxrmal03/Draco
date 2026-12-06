@@ -512,7 +512,7 @@ function syncScopeUI() {
   $('#appTitle').innerHTML = f ? 'Futuristic Stock Basket · IT, power, electronics, automation' : c ? 'Commodity Basket · MCX gold, silver, copper, zinc, aluminium, crude oil' : 'F&amp;O Liquidity Basket · top 50% by traded value';
   $('#univBadge').innerHTML = f ? '25 theme stocks' : c ? 'MCX futures' : 'Top 50% of F&amp;O';
   if ($('#energyBtns')) syncEnergyButtons();
-  document.title = f ? 'Futuristic Stock Basket' : c ? 'Commodity Basket' : 'F&O Liquidity Basket';
+  document.title = 'DRACO · ' + (f ? 'Futuristic Stock Basket' : c ? 'Commodity Basket' : 'F&O Liquidity Basket');
 }
 syncScopeUI();
 document.querySelectorAll('#energyBtns [data-focus]').forEach(b => b.addEventListener('click', () => showFocus(b.dataset.focus)));
