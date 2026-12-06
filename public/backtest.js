@@ -1,4 +1,4 @@
-/* global LightweightCharts, Strategy, RsiStrategy, state, chart, hostSeries, render, esc, STOCKS, $ */
+/* global LightweightCharts, Strategy, RsiStrategy, state, chart, hostSeries, render, esc, STOCKS, markTypeButtons, $ */
 // UI for the Donchian Fib 0.786 strategy: settings panel, chart overlays, backtest dashboard.
 // The engine lives in strategy.js; indicator math in calc.js. Simulation only — no orders.
 'use strict';
@@ -88,7 +88,7 @@ const BT = (() => {
   function showOnChart() {
     if (cfg.instrument === 'NIFTY') { render(); return; }
     state.type = 'candle'; state.focus = cfg.instrument;
-    document.querySelectorAll('[data-type]').forEach(b => b.classList.toggle('active', b.dataset.type === 'candle'));
+    markTypeButtons();
     $('#focusSel').hidden = false; $('#focusSel').value = cfg.instrument;
     render();
   }

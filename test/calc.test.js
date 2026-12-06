@@ -181,3 +181,13 @@ test('partial alignment: a later-listed stock joins without cutting history; wei
   const s2 = C.chainIndex(strict, ['A', 'B'], { A: 0.5, B: 0.5 });
   assert.ok(Math.abs(s2[1].value - 110) < 1e-9);
 });
+
+test('Heikin Ashi: close = OHLC/4, open = mid of previous HA body, high/low include the HA body', () => {
+  const ha = C.heikinAshi([{ t: 1, o: 10, h: 12, l: 9, c: 11 }, { t: 2, o: 11, h: 15, l: 10.8, c: 14 }, { t: 3, o: 14, h: 14.2, l: 12, c: 12.5 }]);
+  assert.deepEqual([ha[0].o, ha[0].c, ha[0].h, ha[0].l], [10.5, 10.5, 12, 9]);
+  assert.equal(ha[1].o, 10.5); assert.ok(Math.abs(ha[1].c - 12.7) < 1e-12);
+  assert.equal(ha[1].h, 15); assert.equal(ha[1].l, 10.5); // HA open (10.5) below the real low (10.8)
+  assert.ok(Math.abs(ha[2].o - (10.5 + 12.7) / 2) < 1e-12); assert.ok(Math.abs(ha[2].c - 13.175) < 1e-12);
+  assert.equal(ha[2].t, 3);
+  assert.deepEqual(C.heikinAshi([]), []);
+});

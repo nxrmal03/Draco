@@ -85,6 +85,10 @@ Pick it in **⚑ Strategy → Strategy**. The Donchian Fib strategy is unchanged
   - A comparison table runs both strategies on the same data.
 - **Synthetic series:** results for the Top-3 combined series and NIFTY 50 are labelled as synthetic signal performance, because neither is directly tradable. RSI and % moves don't change with rebasing (a constant factor), and z-scores are not used.
 
+## Heikin Ashi candles
+
+The chart-type buttons are **Line | Candles | Heikin Ashi**. Heikin Ashi uses HA close = (O+H+L+C)/4 and HA open = the average of the previous HA open and close (the first is (O+C)/2). HA high and low are the real high and low, extended to include the HA body. It changes only how candles are drawn (basket candles or the selected stock / commodity). Donchian, Fibonacci, EMA, RSI, both strategies, position drawings and the expected-move band keep using the real OHLC, because HA prices are averages and cannot be traded.
+
 ## Position drawing tool
 
 Use **▲ Long** / **▼ Short** in the toolbar, then click the chart to place an entry. It starts with a 3% stop and a 2R target, 20 candles wide. Drag the target, stop or entry line to change it, drag the right end of the entry line to change the width, and drag inside the box to move it. Press Delete to remove the selected drawing and Esc to cancel. The label shows R:R and what happened on the loaded candles (target hit, stopped, or open with P&L). If one candle touches both levels, it counts as stopped. Drawings are saved in the browser per instrument and stored relative to the anchor candle's close, so they survive rebasing. This is only a drawing; no orders are placed.

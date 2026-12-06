@@ -284,6 +284,21 @@
     });
   }
 
+  /**
+   * Heikin Ashi candles (display smoothing): close = (O+H+L+C)/4; open = (previous HA open + previous HA close)/2,
+   * first open = (O+C)/2; high = max(H, HA open, HA close); low = min(L, HA open, HA close). Other fields are kept.
+   */
+  function heikinAshi(candles) {
+    const out = [];
+    let po = null, pc = null;
+    for (const k of candles) {
+      const c = (k.o + k.h + k.l + k.c) / 4, o = po == null ? (k.o + k.c) / 2 : (po + pc) / 2;
+      out.push({ ...k, o, h: Math.max(k.h, o, c), l: Math.min(k.l, o, c), c });
+      po = o; pc = c;
+    }
+    return out;
+  }
+
   // ---------- expected move (energy futures) ----------
   const DAY = 86400000;
   /** IST calendar date 'YYYY-MM-DD' of unix seconds. */
@@ -445,5 +460,5 @@
   function zeros(symbols) { const o = {}; for (const s of symbols) o[s] = 0; return o; }
 
   return { align, rebase, normalize, chainIndex, donchian, donchianSeries, fibLevels, resampleWeekly, pearson, rollingCorrelation, directionalAgreement, returns, ema, relVolume, basketVolume, rsi,
-    istDate, ngExpiry, crudeExpiry, mcxExpiry, rollIndexes, backAdjust, sessions, sessionVol, nthWeekday, etToUnix, eiaTimes };
+    heikinAshi, istDate, ngExpiry, crudeExpiry, mcxExpiry, rollIndexes, backAdjust, sessions, sessionVol, nthWeekday, etToUnix, eiaTimes };
 });

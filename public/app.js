@@ -31,9 +31,14 @@ function syncEnergyButtons() {
   box.hidden = state.scope !== 'commod';
   box.querySelectorAll('[data-focus]').forEach(b => b.classList.toggle('active', state.type === 'candle' && state.focus === b.dataset.focus));
 }
+// Chart-type buttons: Line | Candles | Heikin Ashi (state.type stays 'candle' for both candle styles).
+function markTypeButtons() {
+  const on = state.type === 'line' ? 'line' : state.ha ? 'ha' : 'candle';
+  document.querySelectorAll('[data-type]').forEach(b => b.classList.toggle('active', b.dataset.type === on));
+}
 function showFocus(sym) {
   state.type = 'candle'; state.focus = sym;
-  document.querySelectorAll('[data-type]').forEach(b => b.classList.toggle('active', b.dataset.type === 'candle'));
+  markTypeButtons();
   $('#focusSel').hidden = false; $('#focusSel').value = sym;
   render(); syncEnergyButtons();
 }
@@ -44,7 +49,7 @@ const MAX_DAYS = { '5minute': 100, '15minute': 200, '60minute': 400, day: 9200, 
 
 const $ = s => document.querySelector(s);
 const state = {
-  view: 'basket', interval: 'day', type: 'line', focus: 'BASKET',
+  view: 'basket', interval: 'day', type: 'line', focus: 'BASKET', ha: false, // ha: draw candles as Heikin Ashi
   on: load('onFO', {}),
   weights: load('weightsFO', {}),
   data: null, quotes: {}, connected: false,
@@ -151,13 +156,13 @@ function render() {
   if (state.type === 'candle') {
     if (state.focus === 'BASKET') {
       const s = chart.addCandlestickSeries(candleOpts());
-      s.setData(c.index.map(p => ({ time: ist(p.t), open: p.o, high: p.h, low: p.l, close: p.value })));
+      s.setData(candleData(c.index));
       seriesRefs.BASKET = s; hostSeries = s;
       addBasketVolume(c);
     } else {
       const raw = c.rebased[state.focus] || [];
       const s = chart.addCandlestickSeries(candleOpts());
-      s.setData(raw.map(p => ({ time: ist(p.t), open: p.o, high: p.h, low: p.l, close: p.value })));
+      s.setData(candleData(raw));
       seriesRefs[state.focus] = s; hostSeries = s;
       addVolume(raw);
     }
@@ -290,6 +295,11 @@ function drawRsi(c) {
   requestAnimationFrame(() => { const lr = chart.timeScale().getVisibleLogicalRange(); if (lr) rsiChart.timeScale().setVisibleLogicalRange(lr); });
 }
 
+// Candle data for the chart; Heikin Ashi is display only (indicators, strategies and positions use real OHLC).
+function candleData(pts) {
+  const k = pts.map(p => ({ t: p.t, o: p.o, h: p.h, l: p.l, c: p.value }));
+  return (state.ha ? Calc.heikinAshi(k) : k).map(p => ({ time: ist(p.t), open: p.o, high: p.h, low: p.l, close: p.c }));
+}
 function candleOpts() {
   return { upColor: '#22c38e', downColor: '#f0505a', borderVisible: false, wickUpColor: '#22c38e', wickDownColor: '#f0505a', priceLineVisible: false };
 }
@@ -514,7 +524,7 @@ segs('interval', v => {
   if (state.connected) loadData();
 });
 segs('range', v => { setRange(Number(v)); if (state.connected) loadData(); });
-segs('type', v => { state.type = v; $('#focusSel').hidden = v !== 'candle'; render(); syncEnergyButtons(); });
+segs('type', v => { state.ha = v === 'ha'; state.type = v === 'line' ? 'line' : 'candle'; $('#focusSel').hidden = state.type !== 'candle'; render(); syncEnergyButtons(); });
 $('#focusSel').innerHTML = `<option value="BASKET">Basket (approx.)</option>`;
 $('#focusSel').addEventListener('change', e => { state.focus = e.target.value; render(); syncEnergyButtons(); });
 // ---------- indicator settings panel ----------
