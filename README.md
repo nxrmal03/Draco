@@ -16,8 +16,24 @@ npm start
 ### Security model
 - The API key, API secret and access token stay on the server. The browser only gets chart data.
 - Login uses Kite's official flow: `kite.zerodha.com/connect/login` → `request_token` → `POST /session/token` with a SHA‑256 checksum. A random `state` (passed through `redirect_params`) guards the callback against CSRF.
-- The access token lives only in memory: it's never written to disk or logged. Restarting the server or pressing Disconnect (`DELETE /session/token`) ends the session. Kite tokens also expire every day around 06:00 IST.
-- The server binds to `127.0.0.1` by default. If you deploy it anywhere else, put it behind HTTPS and your own auth, because whoever can reach it can use your Kite session.
+- Locally the access token lives only in memory: it's never written to disk or logged. Restarting the server or pressing Disconnect (`DELETE /session/token`) ends the session. Kite tokens also expire every day around 06:00 IST.
+- The server binds to `127.0.0.1` by default. Anywhere else it must sit behind HTTPS and the password gate (below), because whoever can reach it can use your Kite session.
+- **Password gate**: when `APP_PASSWORD` is set, every `/api`, `/auth` and `/gate` request needs a signed, HttpOnly, SameSite=Lax cookie (30 days) that `POST /gate/login` sets after a constant‑time password check. 10 wrong passwords from one IP lock that IP out for 15 minutes. Changing `APP_PASSWORD` signs every browser out. **Lock** in the top bar clears the cookie. The page shell (HTML/JS/CSS) is public; it holds no data or secrets.
+
+## Deploy to Vercel
+
+The same handler runs as one Vercel function (`api/index.js`). Static files in `public/` come from Vercel's CDN. `vercel.json` rewrites `/api`, `/auth` and `/gate` to the function. Serverless instances don't share memory, so the Kite session, the login `state`, the F&O universe and the login‑attempt counters live in **Upstash Redis**, called over its REST API (still zero npm dependencies). On Vercel the server refuses to run without both a Redis store and `APP_PASSWORD`.
+
+1. Push this repo to GitHub, then in Vercel: **Add New → Project → import the repo**. Framework preset: **Other**. No build command.
+2. In the project: **Storage → Upstash for Redis → create (free plan) and connect** to the project. That adds `KV_REST_API_URL` / `KV_REST_API_TOKEN` (or set `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` yourself).
+3. **Settings → Environment Variables**: add `KITE_API_KEY`, `KITE_API_SECRET` and `APP_PASSWORD` (a long passphrase). Enter them yourself; never commit them.
+4. Redeploy. Open `https://<project>.vercel.app`, unlock with the password, then **Connect Zerodha**.
+5. On <https://developers.kite.trade/apps>, set the app's **Redirect URL** to `https://<project>.vercel.app/auth/callback`. A Kite app has one redirect URL, so while it points at Vercel, local login at `127.0.0.1:5180` won't work (switch it back to use the local server).
+
+Notes:
+- `maxDuration` is 300 s (Vercel's Fluid Compute limit on Hobby, on by default for new projects). A 1‑year F&O basket load is ~100 history requests at Kite's 3/s, so ~35 s. If a deploy is refused because of `maxDuration`, enable Fluid Compute in the project settings, or lower it to 60 and use shorter ranges.
+- The F&O universe build (~70 s) runs in 25 s slices: each `/api/universe` poll from the page runs one slice and saves progress to Redis, so it never needs one long request.
+- Kite Connect is for your own use. Keep the deployment password‑protected and don't share the data.
 
 ## Kite endpoints & limits used
 | Endpoint | Use | Limit honoured |

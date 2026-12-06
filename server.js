@@ -1,20 +1,39 @@
-// Nifty basket dashboard server — zero dependencies (Node >= 18).
-// All Kite credentials and the access token live only in this process.
-// Nothing here logs secrets, request tokens or access tokens.
+// DRACO dashboard server — zero dependencies (Node >= 18).
+// Runs as a local HTTP server (`node server.js`) or as one Vercel function (api/index.js → handler).
+// Kite credentials and the access token stay on the server: in this process locally, in the
+// server-side store (Upstash Redis) on Vercel. Nothing here logs secrets, request tokens or access tokens.
 'use strict';
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { createStore } = require('./lib/store');
 
-loadDotEnv(path.join(__dirname, '.env'));
+const SERVERLESS = Boolean(process.env.VERCEL);
+if (!SERVERLESS) loadDotEnv(path.join(__dirname, '.env'));
 
 const API_KEY = process.env.KITE_API_KEY || '';
 const API_SECRET = process.env.KITE_API_SECRET || '';
+const APP_PASSWORD = process.env.APP_PASSWORD || '';
 const PORT = Number(process.env.PORT || 5180);
 const HOST = process.env.HOST || '127.0.0.1';
 const KITE_API = 'https://api.kite.trade';
 const KITE_LOGIN = 'https://kite.zerodha.com/connect/login';
+
+const store = createStore();
+const K = {
+  session: 'draco:session', universe: 'draco:universe', wip: 'draco:universe:wip', lock: 'draco:universe:lock',
+  oauth: s => 'draco:oauth:' + s, fail: ip => 'draco:gate:fail:' + crypto.createHash('sha256').update(ip).digest('hex').slice(0, 16),
+};
+// A public deployment must have a shared store (serverless memory doesn't persist) and a password gate.
+function configError(serverless, storeKind, password) {
+  if (!serverless) return null;
+  const miss = [];
+  if (storeKind === 'memory') miss.push('connect an Upstash Redis store (UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN)');
+  if (!password) miss.push('set APP_PASSWORD');
+  return miss.length ? `Deployment not configured: ${miss.join(' and ')} in the Vercel project's environment variables, then redeploy.` : null;
+}
+const CONFIG_ERROR = configError(SERVERLESS, store.kind, APP_PASSWORD);
 
 // Basket universe: the most liquid 50% of NSE stocks that have stock futures (F&O), ranked by average
 // daily traded value (close × volume) over the last 63 sessions. Built from Kite's own instrument dumps
@@ -22,8 +41,9 @@ const KITE_LOGIN = 'https://kite.zerodha.com/connect/login';
 const UNIVERSE_FRACTION = 0.5;
 const LIQ_SESSIONS = 63;
 const INDEX_UNDERLYINGS = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'NIFTYNXT50', 'SENSEX', 'BANKEX', 'SENSEX50']);
-const CACHE_DIR = path.join(__dirname, 'cache');
-const UNIVERSE_FILE = path.join(CACHE_DIR, 'universe.json'); // market data only — no secrets
+const CACHE_DIR = process.env.DRACO_CACHE_DIR || path.join(__dirname, 'cache');
+const UNIVERSE_FILE = path.join(CACHE_DIR, 'universe.json'); // local only; market data, no secrets
+const SLICE_MS = Number(process.env.DRACO_SLICE_MS) || 25000; // one universe-build slice: fits a 60 s serverless limit
 let SYMBOLS = [];
 // Separate commodity basket: MCX futures (front contract). Day candles use Kite's continuous futures
 // series (continuous=1, documented for day candles only); intraday uses the front contract itself.
@@ -33,7 +53,8 @@ const FUTURISTIC = ['PERSISTENT', 'COFORGE', 'TATAELXSI', 'INFY', 'HCLTECH', 'TA
   'SIEMENS', 'HONAUT', 'SCHNEIDER', 'BBL'];
 // NATURALGAS is loaded for charting (crude / natural gas analysis); its default basket weight is 0 in the UI.
 const COMMODITIES = ['GOLD', 'SILVER', 'COPPER', 'ZINC', 'ALUMINIUM', 'CRUDEOIL', 'NATURALGAS'];
-let universe = loadUniverseCache(); // { day, status, list:[{sym, adv}], total, progress, error }
+let universe = { status: 'idle' }, universeAt = 0; // { day, status, list:[{sym, adv}], total, progress, error }
+if (!SERVERLESS && store.kind === 'memory') seedUniverseFromFile();
 // Benchmark: the actual NIFTY 50 index (NSE "INDICES" segment), not an ETF or a synthetic proxy.
 const BENCHMARK = 'NIFTY 50';
 
@@ -42,9 +63,26 @@ const INTERVALS = {
   minute: 60, '5minute': 100, '15minute': 200, '60minute': 400, day: 2000,
 };
 
-// ---- session (in memory only; Kite tokens expire ~06:00 IST next day) ----
-let session = null; // { accessToken, userId, loginTime }
-let oauthState = null;
+// ---- session (in the server-side store; Kite tokens expire ~06:00 IST next day) ----
+// Single-user app: one Kite session. A found session is reused for 15 s per instance; "no session" is
+// never cached, so a login on another instance shows up at once.
+let session = null, sessionAt = 0; // { accessToken, userId, loginTime }
+async function loadSession(force) {
+  if (force || !session || Date.now() - sessionAt > 15000) { session = await store.get(K.session); sessionAt = Date.now(); }
+  return session;
+}
+async function saveSession(s) {
+  session = s; sessionAt = Date.now();
+  if (s) await store.set(K.session, s, secondsToKiteExpiry());
+  else await store.del(K.session);
+}
+// Seconds until the next 06:00 IST, when Kite flushes access tokens.
+function secondsToKiteExpiry(now = Date.now()) {
+  const ist = now + 19800000, d = new Date(ist);
+  let next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 6);
+  if (next <= ist) next += 86400000;
+  return Math.max(60, Math.round((next - ist) / 1000));
+}
 
 // ---- rate limiting: historical 3 req/s, quote 1 req/s (Kite docs) ----
 function limiter(perSec) {
@@ -88,7 +126,7 @@ async function handleKiteResponse(res) {
   if (res.status === 429) throw new ApiError(429, 'RATE_LIMITED', 'Kite rate limit hit. Wait a few seconds and retry.');
   if (errType === 'PermissionException') throw new ApiError(403, 'PERMISSION', `${msg} (historical data needs the Kite Connect historical-data add-on)`);
   if (errType === 'TokenException' || res.status === 403) {
-    session = null;
+    await saveSession(null);
     throw new ApiError(401, 'SESSION_EXPIRED', 'Kite session expired or invalid. Log in again.');
   }
   if (errType === 'InputException') throw new ApiError(400, 'BAD_INPUT', msg);
@@ -145,52 +183,100 @@ async function mcxContracts() {
 }
 
 // ---- F&O universe ----
-function loadUniverseCache() {
+// Kept in the store. The build (~1 history request per F&O stock at 3/s, ~70 s) runs in slices of
+// SLICE_MS; progress is saved after each slice, and a lock lets only one slice run at a time. Locally the
+// slices run back to back in the background; on Vercel each /api/universe poll runs one slice.
+function seedUniverseFromFile() {
   try {
     const u = JSON.parse(fs.readFileSync(UNIVERSE_FILE, 'utf8'));
-    if (Array.isArray(u.list) && u.list.length) { SYMBOLS = u.list.map(x => x.sym); return { ...u, status: 'ready' }; }
+    if (Array.isArray(u.list) && u.list.length) store.set(K.universe, { ...u, status: 'ready' });
   } catch { /* no cache yet */ }
-  return { status: 'idle' };
 }
-let building = null;
-function ensureUniverse() {
-  const today = istDate(new Date());
-  if (universe.status === 'ready' && universe.day === today) return;
-  if (!building && session) building = buildUniverse().finally(() => { building = null; });
+async function loadUniverse(force) {
+  if (force || Date.now() - universeAt > 15000) {
+    universe = (await store.get(K.universe)) || { status: 'idle' }; universeAt = Date.now();
+    SYMBOLS = Array.isArray(universe.list) ? universe.list.map(x => x.sym) : [];
+  }
+  return universe;
 }
-async function buildUniverse() {
-  const prev = universe;
-  universe = { ...prev, status: prev.status === 'ready' ? 'ready' : 'building', refreshing: true, progress: { done: 0, total: 0 } };
-  try {
-    const { col, rows } = parseCsv(await kite('/instruments/NFO', { gate: quoteLimit }));
-    const iName = col('name'), iType = col('instrument_type'), iSeg = col('segment');
-    const names = new Set();
-    for (const c of rows) if (c[iSeg] === 'NFO-FUT' && c[iType] === 'FUT') names.add(c[iName]);
-    for (const x of INDEX_UNDERLYINGS) names.delete(x);
-    const tokens = await instrumentTokens();
-    const fo = [...names].filter(n => tokens[n]).sort();
-    universe.progress = { done: 0, total: fo.length };
-    const to = istDate(new Date()), from = istDate(new Date(Date.now() - 120 * 86400000));
-    const ranked = [];
-    await pool(fo, 3, async sym => {
-      try {
-        const k = (await history(sym, tokens[sym], 'day', from, to)).slice(-LIQ_SESSIONS);
-        const vals = k.filter(x => x.v != null).map(x => x.c * x.v);
-        if (vals.length >= 20) ranked.push({ sym, adv: vals.reduce((a, b) => a + b, 0) / vals.length });
-      } catch (e) { if (e.code === 'SESSION_EXPIRED' || e.code === 'DISCONNECTED') throw e; }
-      universe.progress.done++;
-    });
-    ranked.sort((a, b) => b.adv - a.adv);
-    const list = ranked.slice(0, Math.ceil(ranked.length * UNIVERSE_FRACTION)).map(x => ({ sym: x.sym, adv: Math.round(x.adv) }));
-    universe = { day: to, status: 'ready', list, total: fo.length, ranked: ranked.length, builtAt: new Date().toISOString() };
-    SYMBOLS = list.map(x => x.sym);
-    histCache.clear();
+async function saveUniverse(u) {
+  universe = u; universeAt = Date.now();
+  SYMBOLS = Array.isArray(u.list) ? u.list.map(x => x.sym) : [];
+  await store.set(K.universe, u);
+  if (!SERVERLESS && u.status === 'ready' && !u.refreshing) {
     fs.mkdirSync(CACHE_DIR, { recursive: true });
-    fs.writeFileSync(UNIVERSE_FILE, JSON.stringify(universe));
+    fs.writeFileSync(UNIVERSE_FILE, JSON.stringify(u));
+  }
+}
+const universeFresh = u => u.status === 'ready' && u.day === istDate(new Date());
+
+let localBuild = null;
+function ensureUniverse() { // local server only
+  if (localBuild || !session || universeFresh(universe)) return;
+  localBuild = (async () => {
+    for (let i = 0; i < 50 && session; i++) if ((await universeStep(SLICE_MS)) !== 'progress') break;
+  })().catch(e => console.error('[universe]', e.message)).finally(() => { localBuild = null; });
+}
+async function advanceUniverse() {
+  if (!SERVERLESS) return ensureUniverse();
+  if (!universeFresh(await loadUniverse(true))) await universeStep(SLICE_MS);
+}
+
+// Returns 'progress' (more slices needed), 'done', 'busy' (another slice holds the lock), 'failed' or 'idle'.
+async function universeStep(budgetMs) {
+  if (!session) return 'idle';
+  const lockId = crypto.randomBytes(8).toString('hex');
+  if (!(await store.setNx(K.lock, lockId, Math.ceil(budgetMs / 1000) + 60))) return 'busy';
+  const t0 = Date.now();
+  let prev = universe;
+  try {
+    prev = await loadUniverse(true);
+    if (universeFresh(prev)) return 'done';
+    const today = istDate(new Date());
+    let wip = await store.get(K.wip);
+    if (!wip || wip.day !== today) {
+      const { col, rows } = parseCsv(await kite('/instruments/NFO', { gate: quoteLimit }));
+      const iName = col('name'), iType = col('instrument_type'), iSeg = col('segment');
+      const names = new Set();
+      for (const c of rows) if (c[iSeg] === 'NFO-FUT' && c[iType] === 'FUT') names.add(c[iName]);
+      for (const x of INDEX_UNDERLYINGS) names.delete(x);
+      const tokens = await instrumentTokens();
+      wip = { day: today, from: istDate(new Date(Date.now() - 120 * 86400000)), fo: [...names].filter(n => tokens[n]).sort(), done: 0, ranked: [] };
+    }
+    const tokens = await instrumentTokens();
+    // At least one batch per slice, so every slice makes progress.
+    for (let first = true; wip.done < wip.fo.length && (first || Date.now() - t0 < budgetMs); first = false) {
+      const batch = wip.fo.slice(wip.done, wip.done + 3);
+      await Promise.all(batch.map(async sym => {
+        try {
+          const k = (await history(sym, tokens[sym], 'day', wip.from, wip.day)).slice(-LIQ_SESSIONS);
+          const vals = k.filter(x => x.v != null).map(x => x.c * x.v);
+          if (vals.length >= 20) wip.ranked.push({ sym, adv: Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) });
+        } catch (e) { if (e.code === 'SESSION_EXPIRED' || e.code === 'DISCONNECTED') throw e; }
+      }));
+      wip.done += batch.length;
+    }
+    if (wip.done < wip.fo.length) {
+      await store.set(K.wip, wip, 86400);
+      const base = prev.status === 'ready' ? prev : { status: 'building' };
+      await saveUniverse({ ...base, refreshing: true, progress: { done: wip.done, total: wip.fo.length } });
+      return 'progress';
+    }
+    const ranked = wip.ranked.sort((a, b) => b.adv - a.adv);
+    const list = ranked.slice(0, Math.ceil(ranked.length * UNIVERSE_FRACTION));
+    await saveUniverse({ day: today, status: 'ready', list, total: wip.fo.length, ranked: ranked.length, builtAt: new Date().toISOString() });
+    await store.del(K.wip);
+    histCache.clear();
     console.log(`[universe] ${list.length} of ${ranked.length} F&O stocks selected (top ${UNIVERSE_FRACTION * 100}% by ${LIQ_SESSIONS}-session traded value)`);
+    return 'done';
   } catch (e) {
     console.error('[universe] build failed:', e.message);
-    universe = prev.status === 'ready' ? prev : { status: 'error', error: e.message };
+    await store.del(K.wip).catch(() => {});
+    const { refreshing, progress, ...last } = prev; // keep serving yesterday's list if there is one
+    await saveUniverse(prev.status === 'ready' ? last : { status: 'error', error: e.message }).catch(() => {});
+    return 'failed';
+  } finally {
+    if ((await store.get(K.lock).catch(() => null)) === lockId) await store.del(K.lock).catch(() => {});
   }
 }
 async function pool(items, n, fn) {
@@ -253,23 +339,39 @@ function dropRollSpikes(k) {
 // ---- HTTP ----
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host}`);
+// Same handler for the local server and the Vercel function. On Vercel, static files are served by the
+// CDN from public/ and only /api, /auth and /gate reach this function (vercel.json rewrites).
+async function handler(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  const p = url.pathname;
   try {
-    if (url.pathname === '/auth/login') return login(res);
-    if (url.pathname === '/auth/callback') return await callback(url, res);
-    if (url.pathname === '/auth/logout' && req.method === 'POST') return await logout(res);
-    if (url.pathname === '/api/status') return sendJson(res, 200, status());
-    if (url.pathname === '/api/universe') { ensureUniverse(); return sendJson(res, 200, { ...universe, connected: !!session }); }
-    if (url.pathname === '/api/history') return await apiHistory(url, res);
-    if (url.pathname === '/api/quote') return await apiQuote(url, res);
-    return serveStatic(url.pathname, res);
+    const dynamic = p.startsWith('/api/') || p.startsWith('/auth/') || p.startsWith('/gate/');
+    if (dynamic) {
+      if (CONFIG_ERROR) throw new ApiError(503, 'NOT_CONFIGURED', CONFIG_ERROR);
+      if (p === '/gate/login' && req.method === 'POST') return await gateLogin(req, res);
+      if (p === '/gate/logout' && req.method === 'POST') return gateLogout(req, res);
+      if (!gateOk(req)) {
+        if (p.startsWith('/auth/') && req.method === 'GET') return redirectHome(res, 'locked'); // browser navigation
+        throw new ApiError(401, 'LOCKED', 'Password required.');
+      }
+      await loadSession(p === '/api/status');
+    }
+    if (p === '/auth/login') return await login(res);
+    if (p === '/auth/callback') return await callback(url, res);
+    if (p === '/auth/logout' && req.method === 'POST') return await logout(res);
+    if (p === '/api/status') return sendJson(res, 200, status());
+    if (p === '/api/universe') { await advanceUniverse(); await loadUniverse(true); return sendJson(res, 200, { ...universe, connected: !!session }); }
+    if (p === '/api/history') return await apiHistory(url, res);
+    if (p === '/api/quote') return await apiQuote(url, res);
+    if (dynamic) throw new ApiError(404, 'NOT_FOUND', 'Not found.');
+    return serveStatic(p, res);
   } catch (e) {
     const err = e instanceof ApiError ? e : new ApiError(502, 'API_ERROR', 'Upstream request failed.');
     if (!(e instanceof ApiError)) console.error('[error]', e.message); // message only, never headers
     sendJson(res, err.status, { error: { code: err.code, message: err.message } });
   }
-});
+}
+const server = http.createServer(handler);
 
 function status() {
   return {
@@ -277,25 +379,82 @@ function status() {
     connected: Boolean(session),
     userId: session?.userId ?? null,
     loginTime: session?.loginTime ?? null,
+    gate: Boolean(APP_PASSWORD),
   };
 }
 
-function login(res) {
-  if (!API_KEY || !API_SECRET) return sendJson(res, 500, { error: { code: 'NOT_CONFIGURED', message: 'Set KITE_API_KEY and KITE_API_SECRET in .env' } });
-  oauthState = crypto.randomBytes(16).toString('hex');
+// ---- password gate (on when APP_PASSWORD is set; required on Vercel) ----
+// Cookie = expiry.HMAC(expiry), keyed by the password and the Kite secret, so changing APP_PASSWORD
+// signs everyone out. HttpOnly, SameSite=Lax (sent on Kite's redirect back to /auth/callback).
+const GATE_COOKIE = 'draco_gate', GATE_DAYS = 30, GATE_MAX_FAILS = 10, GATE_FAIL_WINDOW = 900;
+const gateKey = crypto.createHash('sha256').update(`draco-gate\0${APP_PASSWORD}\0${API_SECRET}`).digest();
+const gateSig = exp => `${exp}.${crypto.createHmac('sha256', gateKey).update(String(exp)).digest('base64url')}`;
+function cookie(req, name) {
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
+  }
+  return '';
+}
+function gateOk(req) {
+  if (!APP_PASSWORD) return true;
+  const c = cookie(req, GATE_COOKIE), exp = Number(c.split('.')[0]);
+  if (!(exp > Date.now() / 1000)) return false;
+  const want = Buffer.from(gateSig(exp)), got = Buffer.from(c);
+  return want.length === got.length && crypto.timingSafeEqual(want, got);
+}
+const secureReq = req => SERVERLESS || req.headers['x-forwarded-proto'] === 'https';
+const clientIp = req => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || 'unknown';
+async function gateLogin(req, res) {
+  if (!APP_PASSWORD) return sendJson(res, 200, { ok: true });
+  const failKey = K.fail(clientIp(req));
+  if ((Number(await store.get(failKey)) || 0) >= GATE_MAX_FAILS) throw new ApiError(429, 'LOCKED_OUT', 'Too many wrong passwords. Try again in 15 minutes.');
+  let pass = '';
+  try { pass = String(JSON.parse(await readBody(req)).password ?? ''); } catch { /* treated as wrong */ }
+  const a = crypto.createHash('sha256').update(pass).digest(), b = crypto.createHash('sha256').update(APP_PASSWORD).digest();
+  if (!crypto.timingSafeEqual(a, b)) {
+    await store.incr(failKey, GATE_FAIL_WINDOW);
+    await new Promise(r => setTimeout(r, 400));
+    console.log('[gate] wrong password');
+    throw new ApiError(401, 'WRONG_PASSWORD', 'Wrong password.');
+  }
+  await store.del(failKey);
+  const exp = Math.floor(Date.now() / 1000) + GATE_DAYS * 86400;
+  res.setHeader('Set-Cookie', `${GATE_COOKIE}=${gateSig(exp)}; Path=/; Max-Age=${GATE_DAYS * 86400}; HttpOnly; SameSite=Lax${secureReq(req) ? '; Secure' : ''}`);
+  sendJson(res, 200, { ok: true });
+}
+function gateLogout(req, res) {
+  res.setHeader('Set-Cookie', `${GATE_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secureReq(req) ? '; Secure' : ''}`);
+  sendJson(res, 200, { ok: true });
+}
+async function readBody(req, limit = 4096) {
+  if (req.readableEnded) return typeof req.body === 'string' ? req.body : req.body ? JSON.stringify(req.body) : '';
+  let body = '';
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > limit) throw new ApiError(413, 'BAD_INPUT', 'Request too large.');
+  }
+  return body;
+}
+
+async function login(res) {
+  if (!API_KEY || !API_SECRET) return sendJson(res, 500, { error: { code: 'NOT_CONFIGURED', message: 'Set KITE_API_KEY and KITE_API_SECRET in .env (or in the Vercel project settings)' } });
+  const state = crypto.randomBytes(16).toString('hex');
+  await store.set(K.oauth(state), 1, 600);
   console.log('[auth] redirecting to Kite login');
   // Kite echoes redirect_params back to the redirect URL; used as CSRF state.
-  const q = new URLSearchParams({ v: '3', api_key: API_KEY, redirect_params: `state=${oauthState}` });
+  const q = new URLSearchParams({ v: '3', api_key: API_KEY, redirect_params: `state=${state}` });
   res.writeHead(302, { Location: `${KITE_LOGIN}?${q}` }).end();
 }
 
 async function callback(url, res) {
   const requestToken = url.searchParams.get('request_token');
-  const state = url.searchParams.get('state');
-  console.log(`[auth] callback status=${url.searchParams.get('status')} hasToken=${Boolean(requestToken)} stateOk=${Boolean(oauthState) && state === oauthState}`);
+  const state = url.searchParams.get('state') || '';
+  const stateOk = /^[0-9a-f]{32}$/.test(state) && Boolean(await store.get(K.oauth(state)));
+  if (stateOk) await store.del(K.oauth(state));
+  console.log(`[auth] callback status=${url.searchParams.get('status')} hasToken=${Boolean(requestToken)} stateOk=${stateOk}`);
   if (url.searchParams.get('status') !== 'success' || !requestToken) return redirectHome(res, 'login_failed');
-  if (!oauthState || state !== oauthState) return redirectHome(res, 'bad_state');
-  oauthState = null;
+  if (!stateOk) return redirectHome(res, 'bad_state');
   const checksum = crypto.createHash('sha256').update(API_KEY + requestToken + API_SECRET).digest('hex');
   const r = await fetch(`${KITE_API}/session/token`, {
     method: 'POST',
@@ -308,8 +467,8 @@ async function callback(url, res) {
     return redirectHome(res, 'session_failed');
   }
   console.log('[auth] connected');
-  session = { accessToken: json.data.access_token, userId: json.data.user_id, loginTime: json.data.login_time };
-  ensureUniverse();
+  await saveSession({ accessToken: json.data.access_token, userId: json.data.user_id, loginTime: json.data.login_time });
+  if (!SERVERLESS) ensureUniverse();
   redirectHome(res, 'connected');
 }
 
@@ -318,7 +477,7 @@ async function logout(res) {
     const q = new URLSearchParams({ api_key: API_KEY, access_token: session.accessToken });
     await fetch(`${KITE_API}/session/token?${q}`, { method: 'DELETE', headers: { 'X-Kite-Version': '3' } }).catch(() => {});
   }
-  session = null;
+  await saveSession(null);
   sendJson(res, 200, { ok: true });
 }
 
@@ -344,7 +503,9 @@ async function apiHistory(url, res) {
     symbols = FUTURISTIC.slice();
     tokOf = s => tk[s];
   } else {
-    ensureUniverse();
+    await loadUniverse();
+    if (!SYMBOLS.length) await loadUniverse(true); // another instance may have just finished the build
+    if (!universeFresh(universe) && !SERVERLESS) ensureUniverse();
     if (!SYMBOLS.length) throw new ApiError(503, 'UNIVERSE_BUILDING', 'Building the F&O universe (ranking stocks by liquidity)…');
     const tk = await instrumentTokens();
     symbols = SYMBOLS.slice();
@@ -376,7 +537,9 @@ async function apiHistory(url, res) {
       benchmark = { symbol: BENCHMARK, candles: [], error: e.message };
     }
   }
-  sendJson(res, 200, { interval, from, to, basket: commod ? 'commod' : future ? 'future' : 'fo', symbols, contracts, warnings, series, benchmark, errors, source: 'Zerodha Kite Connect /instruments/historical', fetchedAt: new Date().toISOString() });
+  // universeStale: yesterday's list was used; the page then polls /api/universe so it refreshes.
+  const universeStale = !commod && !future && !universeFresh(universe);
+  sendJson(res, 200, { interval, from, to, basket: commod ? 'commod' : future ? 'future' : 'fo', symbols, contracts, warnings, series, benchmark, errors, universeStale, source: 'Zerodha Kite Connect /instruments/historical', fetchedAt: new Date().toISOString() });
 }
 
 async function apiQuote(url, res) {
@@ -385,7 +548,8 @@ async function apiQuote(url, res) {
   if (url.searchParams.get('basket') === 'commod') {
     const m = await mcxContracts();
     for (const s of COMMODITIES) if (m[s]) inst[s] = 'MCX:' + m[s].tradingsymbol;
-  } else for (const s of (url.searchParams.get('basket') === 'future' ? FUTURISTIC : SYMBOLS)) inst[s] = 'NSE:' + s;
+  } else if (url.searchParams.get('basket') === 'future') for (const s of FUTURISTIC) inst[s] = 'NSE:' + s;
+  else { await loadUniverse(); for (const s of SYMBOLS) inst[s] = 'NSE:' + s; }
   inst[BENCHMARK] = 'NSE:' + BENCHMARK;
   const q = Object.values(inst).map(i => 'i=' + encodeURIComponent(i)).join('&');
   const json = await kite(`/quote/ohlc?${q}`, { gate: quoteLimit });
@@ -424,8 +588,8 @@ function loadDotEnv(file) {
 
 if (require.main === module) {
   server.listen(PORT, HOST, () => {
-    console.log(`Nifty basket dashboard on http://${HOST}:${PORT}`);
+    console.log(`DRACO dashboard on http://${HOST}:${PORT}${APP_PASSWORD ? ' (password gate on)' : ''}`);
     if (!API_KEY || !API_SECRET) console.log('KITE_API_KEY / KITE_API_SECRET not set — see .env.example');
   });
 }
-module.exports = { server };
+module.exports = { server, handler, configError, secondsToKiteExpiry };

@@ -404,11 +404,12 @@ function banner(kind, html) { const b = $('#banner'); if (!kind) { b.hidden = tr
 function handleError(err) {
   const code = err?.code;
   const msg = esc(err?.message || 'Unknown error');
+  if (code === 'LOCKED') return showGate();
   if (code === 'DISCONNECTED') { setConn(false); banner('info', 'Zerodha account not connected. Click <b>Connect Zerodha</b> to log in through Kite’s official login page.'); showState('Connect your Zerodha account to load market data. No prices are shown until real data arrives.'); }
   else if (code === 'SESSION_EXPIRED') { setConn(false, true); banner('warn', 'Your Kite session has expired (sessions end daily around 6 AM IST). Click <b>Connect Zerodha</b> to log in again.'); showState('Session expired.'); }
   else if (code === 'RATE_LIMITED') banner('warn', 'Kite rate limit reached. Wait a few seconds and press <b>Load</b> again.');
   else if (code === 'PERMISSION') banner('error', `Permission denied by Kite: ${msg}`);
-  else if (code === 'NOT_CONFIGURED') (setConn(false), $('#loginBtn').hidden = true, showState('Server not configured — no market data.'), banner('error', 'Server is missing KITE_API_KEY / KITE_API_SECRET. See README → Configure credentials.'));
+  else if (code === 'NOT_CONFIGURED') (setConn(false), $('#loginBtn').hidden = true, showState('Server not configured — no market data.'), banner('error', err?.message ? msg : 'Server is missing KITE_API_KEY / KITE_API_SECRET. See README → Configure credentials.'));
   else if (code === 'BAD_INPUT') banner('warn', msg);
   else { banner('error', `Data unavailable: ${msg}`); showState('Data unavailable.'); }
 }
@@ -417,9 +418,28 @@ async function api(path) {
   let res;
   try { res = await fetch(path, { cache: 'no-store' }); } catch { throw { code: 'API_ERROR', message: 'Cannot reach the dashboard server.' }; }
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw json.error || { code: 'API_ERROR', message: `HTTP ${res.status}` };
+  if (!res.ok) throw json.error || { code: 'API_ERROR', message: res.status === 504 ? 'The server timed out. Try a shorter range.' : `HTTP ${res.status}` };
   return json;
 }
+
+// Password gate (deployed site): full-page sign-in; the server sets an HttpOnly cookie.
+function showGate(msg) {
+  $('#gate').hidden = false;
+  $('#gateMsg').textContent = msg || '';
+  $('#gatePass').focus();
+}
+$('#gateForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const r = await fetch('/gate/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: $('#gatePass').value }) }).catch(() => null);
+  if (r && r.ok) return location.reload();
+  const j = r ? await r.json().catch(() => ({})) : {};
+  $('#gatePass').value = '';
+  showGate((j.error && j.error.message) || 'Cannot reach the server.');
+});
+$('#lockBtn').addEventListener('click', async () => {
+  await fetch('/gate/logout', { method: 'POST' }).catch(() => {});
+  location.reload();
+});
 
 function setConn(ok, expired) {
   state.connected = ok;
@@ -445,6 +465,7 @@ async function loadData() {
       if (d.benchmark && d.benchmark.candles) d.benchmark.candles = Calc.resampleWeekly(d.benchmark.candles);
     }
     setUniverse(d.symbols);
+    if (d.universeStale) refreshUniverse();
     state.data = d;
     const errs = Object.entries(d.errors || {});
     if (errs.length) banner('warn', `Some data unavailable — ${errs.map(([s, m]) => `${esc(s)}: ${esc(m)}`).join('; ')}. These stocks are excluded; nothing is filled in.`);
@@ -477,6 +498,22 @@ async function waitForUniverse() {
     showState(`Building the F&O universe: ranking ${p.total || '…'} F&O stocks by traded value (${p.done || 0} / ${p.total || '?'})… about ${Math.ceil(((p.total || 200) - (p.done || 0)) / 3)} s left.`);
     await new Promise(r => setTimeout(r, 2000));
   }
+}
+
+// Yesterday's list was used: poll /api/universe (each poll advances the rebuild on the server) until the
+// new list is ready. It applies on the next Load.
+let universeRefreshing = false;
+async function refreshUniverse() {
+  if (universeRefreshing) return;
+  universeRefreshing = true;
+  try {
+    for (let i = 0; i < 60; i++) {
+      const u = await api('/api/universe');
+      if (u.status !== 'ready' || !u.refreshing) break;
+      await new Promise(r => setTimeout(r, 3000));
+    }
+  } catch { /* the next Load reports any error */ }
+  universeRefreshing = false;
 }
 
 async function refreshQuotes() {
@@ -637,9 +674,10 @@ $('#logoutBtn').addEventListener('click', async () => {
   render();
   const auth = new URLSearchParams(location.search).get('auth');
   if (auth) history.replaceState(null, '', '/');
-  if (auth && auth !== 'connected') banner('error', `Zerodha login did not complete (${esc(auth)}). Try again.`);
+  if (auth && auth !== 'connected' && auth !== 'locked') banner('error', `Zerodha login did not complete (${esc(auth)}). Try again.`);
   try {
     const s = await api('/api/status');
+    $('#lockBtn').hidden = !s.gate;
     if (!s.configured) return handleError({ code: 'NOT_CONFIGURED' });
     setConn(s.connected);
     if (!s.connected) return handleError({ code: 'DISCONNECTED' });

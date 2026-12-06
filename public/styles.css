@@ -165,3 +165,11 @@ table#wtable { width: 100%; border-collapse: collapse; }
 .side-card .table-wrap { max-height: 520px; overflow-y: auto; }
 #wtable thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
 .pos-tools[hidden] { display: none; }
+
+/* password gate (deployed site) */
+.gate { position: fixed; inset: 0; z-index: 1000; background: var(--bg); display: flex; align-items: center; justify-content: center; }
+.gate[hidden] { display: none; }
+.gate-card { width: 280px; display: flex; flex-direction: column; gap: 10px; padding: 24px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.gate-card label { color: var(--muted); }
+.gate-card input { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font: inherit; }
+.gate-msg { color: #ffb3b8; min-height: 1em; }

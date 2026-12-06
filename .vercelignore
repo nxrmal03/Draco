@@ -1,0 +1,6 @@
+# Never upload secrets or local caches (Vercel CLI deploys)
+.env
+.env.*
+!.env.example
+cache/
+node_modules
