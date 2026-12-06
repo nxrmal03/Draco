@@ -5,15 +5,17 @@
 // Arrays/objects are mutated in place so other scripts that captured them stay in sync.
 const STOCKS = [];
 const SNAPSHOT = {}; // equal weight: 1 per stock (normalized to 1/N)
+// Loaded for its own chart but kept out of the basket unless the user gives it a weight.
+const DEFAULT_W = { NATURALGAS: 0 };
 function setUniverse(syms) {
   if (!Array.isArray(syms) || (syms.length === STOCKS.length && syms.every((s, i) => STOCKS[i].sym === s))) return;
   STOCKS.length = 0;
   for (const k of Object.keys(SNAPSHOT)) delete SNAPSHOT[k];
   syms.forEach((sym, i) => {
     STOCKS.push({ sym, name: sym, w: 1, color: `hsl(${Math.round((i * 137.5) % 360)} 65% 60%)` });
-    SNAPSHOT[sym] = 1;
+    SNAPSHOT[sym] = DEFAULT_W[sym] ?? 1;
     if (state.on[sym] === undefined) state.on[sym] = true;
-    if (!(Number(state.weights[sym]) >= 0)) state.weights[sym] = 1;
+    if (!(Number(state.weights[sym]) >= 0)) state.weights[sym] = SNAPSHOT[sym];
   });
   const opts = sel => STOCKS.map(s => `<option value="${esc(s.sym)}">${esc(s.sym)}</option>`).join('');
   const fs = $('#focusSel'), fv = fs.value;
@@ -21,8 +23,22 @@ function setUniverse(syms) {
   fs.value = STOCKS.some(s => s.sym === fv) ? fv : 'BASKET';
   if (state.focus !== 'BASKET' && !SNAPSHOT[state.focus]) state.focus = 'BASKET';
   if (typeof BT !== 'undefined' && BT.refreshInstruments) BT.refreshInstruments();
+  syncEnergyButtons();
+}
+// Quick charts for options analysis: crude oil / natural gas candles (commodity basket only).
+function syncEnergyButtons() {
+  const box = $('#energyBtns');
+  box.hidden = state.scope !== 'commod';
+  box.querySelectorAll('[data-focus]').forEach(b => b.classList.toggle('active', state.type === 'candle' && state.focus === b.dataset.focus));
+}
+function showFocus(sym) {
+  state.type = 'candle'; state.focus = sym;
+  document.querySelectorAll('[data-type]').forEach(b => b.classList.toggle('active', b.dataset.type === 'candle'));
+  $('#focusSel').hidden = false; $('#focusSel').value = sym;
+  render(); syncEnergyButtons();
 }
 const BASKET_COLOR = '#00d47e'; // green
+const SCOPE_NAME = { fo: 'F&O basket', commod: 'Commodity basket', future: 'Futuristic basket' };
 // Calendar-day caps per interval. Daily/weekly allow ~25 years (> 6,000 daily candles); the server chunks requests.
 const MAX_DAYS = { '5minute': 100, '15minute': 200, '60minute': 400, day: 9200, week: 9200 };
 
@@ -35,7 +51,7 @@ const state = {
   ind: loadInd(),
   ema: load('ema', { on: true, len: 20 }),
   rsi: load('rsi', { on: true, len: 14 }),
-  scope: localStorage.getItem('nb.scope') === 'commod' ? 'commod' : 'fo', // which basket: F&O stocks | MCX commodities
+  scope: ['commod', 'future'].includes(localStorage.getItem('nb.scope')) ? localStorage.getItem('nb.scope') : 'fo', // which basket: F&O stocks | MCX commodities
   vol: load('vol', { on: true, len: 20, mult: 1.5 }),
 };
 const EMA_COLOR = '#ffd166';
@@ -130,7 +146,7 @@ function render() {
   else if (!c.index.length) showState('No timestamp where all selected stocks have data in this range.');
   else showState('');
 
-  const basketTitle = state.scope === 'commod' ? 'Commodity basket' : 'F&O basket';
+  const basketTitle = SCOPE_NAME[state.scope];
   if (state.type === 'candle') {
     if (state.focus === 'BASKET') {
       const s = chart.addCandlestickSeries(candleOpts());
@@ -305,9 +321,9 @@ function volReadout(c) {
 
 function renderLegend() {
   const nOn = state.on.NIFTY !== false;
-  const members = STOCKS.filter(st => state.on[st.sym]).length;
+  const members = window.__last ? window.__last.selected.length : STOCKS.filter(st => state.on[st.sym] && Number(state.weights[st.sym]) > 0).length;
   const items = [
-    `<label class="on"><span class="sw" style="background:${BASKET_COLOR};height:4px"></span>${state.scope === 'commod' ? 'Commodity basket' : 'F&amp;O basket'} (${members} of ${STOCKS.length})</label>`,
+    `<label class="on"><span class="sw" style="background:${BASKET_COLOR};height:4px"></span>${esc(SCOPE_NAME[state.scope])} (${members} of ${STOCKS.length})</label>`,
     `<label class="${nOn ? 'on' : ''}" title="Actual NIFTY 50 index, rebased to 100 like the basket"><input type="checkbox" data-sym="NIFTY" ${nOn ? 'checked' : ''}><span class="sw dashed"></span>NIFTY 50</label>`,
     `<label class="${state.ema.on ? 'on' : ''}" title="Exponential moving average of the basket (or of the selected stock in candle view)"><input type="checkbox" id="emaOn" ${state.ema.on ? 'checked' : ''}><span class="sw" style="background:${EMA_COLOR}"></span>EMA</label><input type="number" id="emaLen" class="ema-len" min="2" max="1000" step="1" value="${state.ema.len}" aria-label="EMA length">`,
     `<label class="${state.rsi.on ? 'on' : ''}" title="Wilder RSI pane under the chart (basket, or the selected stock in candle view)"><input type="checkbox" id="rsiOn" ${state.rsi.on ? 'checked' : ''}><span class="sw" style="background:${RSI_COLOR}"></span>RSI</label><input type="number" id="rsiLen" class="ema-len" min="2" max="200" step="1" value="${state.rsi.len}" aria-label="RSI length">`,
@@ -352,7 +368,9 @@ function renderTable(c) {
 }
 
 function renderNotes(c) {
-  $('#viewNote').innerHTML = state.scope === 'commod'
+  $('#viewNote').innerHTML = state.scope === 'future'
+    ? `<b>Futuristic stock basket</b> — ${STOCKS.length} NSE stocks across IT, power &amp; renewables, electronics and automation; ${c.selected.length} selected, equal weight by default (edit in the table), normalized to 100%, chain‑linked from 100. Recently listed stocks join the basket from their first candle (the rest are re‑weighted until then). Theme basket chosen by you, not an index.`
+    : state.scope === 'commod'
     ? `<b>Commodity basket</b> — MCX futures: ${STOCKS.map(s => esc(s.sym)).join(', ')}. ${c.selected.length} selected, equal weight by default, normalized to 100%, chain‑linked from 100. ${state.interval === 'day' || state.interval === 'week' ? 'Daily history uses Kite continuous futures (front contract, rolled at expiry).' : 'Intraday uses the current front contract only, so history starts when that contract was listed.'} Contracts: ${Object.entries(state.data.contracts || {}).map(([k, v]) => `${esc(v.tradingsymbol)} (exp ${esc(v.expiry)})`).join(', ')}.`
     : `<b>F&amp;O liquidity basket</b> — top 50% of F&amp;O stocks by 63‑session average traded value; ${c.selected.length} selected, equal weight by default (edit in the table), normalized to 100%, chain‑linked from 100. Stocks without a candle in a period are left out of that period and the rest are re‑weighted.`;
   const dropped = c.aligned.dropped.length;
@@ -406,7 +424,7 @@ async function loadData() {
   try {
     const fetchInterval = state.interval === 'week' ? 'day' : state.interval;
     const scope = state.scope;
-    const d = await api(`/api/history?interval=${fetchInterval}&from=${from}&to=${to}${scope === 'commod' ? '&basket=commod' : ''}`);
+    const d = await api(`/api/history?interval=${fetchInterval}&from=${from}&to=${to}${scope !== 'fo' ? '&basket=' + scope : ''}`);
     if (scope !== state.scope) return; // basket switched while loading
     if (state.interval === 'week') {
       for (const s of Object.keys(d.series)) d.series[s] = Calc.resampleWeekly(d.series[s]);
@@ -438,7 +456,7 @@ async function waitForUniverse() {
 
 async function refreshQuotes() {
   if (!state.connected) return;
-  try { state.quotes = (await api(`/api/quote${state.scope === 'commod' ? '?basket=commod' : ''}`)).quotes; if (window.__last) renderTable(window.__last); }
+  try { state.quotes = (await api(`/api/quote${state.scope !== 'fo' ? '?basket=' + state.scope : ''}`)).quotes; if (window.__last) renderTable(window.__last); }
   catch (e) { if (e.code === 'SESSION_EXPIRED' || e.code === 'DISCONNECTED') handleError(e); }
 }
 
@@ -465,11 +483,14 @@ segs('scope', v => {
 function syncScopeUI() {
   const c = state.scope === 'commod';
   document.querySelectorAll('[data-scope]').forEach(b => b.classList.toggle('active', b.dataset.scope === state.scope));
-  $('#appTitle').innerHTML = c ? 'Commodity Basket · MCX gold, silver, copper, zinc, aluminium, crude oil' : 'F&amp;O Liquidity Basket · top 50% by traded value';
-  $('#univBadge').innerHTML = c ? 'MCX futures' : 'Top 50% of F&amp;O';
-  document.title = c ? 'Commodity Basket' : 'F&O Liquidity Basket';
+  const f = state.scope === 'future';
+  $('#appTitle').innerHTML = f ? 'Futuristic Stock Basket · IT, power, electronics, automation' : c ? 'Commodity Basket · MCX gold, silver, copper, zinc, aluminium, crude oil' : 'F&amp;O Liquidity Basket · top 50% by traded value';
+  $('#univBadge').innerHTML = f ? '25 theme stocks' : c ? 'MCX futures' : 'Top 50% of F&amp;O';
+  if ($('#energyBtns')) syncEnergyButtons();
+  document.title = f ? 'Futuristic Stock Basket' : c ? 'Commodity Basket' : 'F&O Liquidity Basket';
 }
 syncScopeUI();
+document.querySelectorAll('#energyBtns [data-focus]').forEach(b => b.addEventListener('click', () => showFocus(b.dataset.focus)));
 segs('interval', v => {
   state.interval = v;
   const cap = MAX_DAYS[v];
@@ -478,9 +499,9 @@ segs('interval', v => {
   if (state.connected) loadData();
 });
 segs('range', v => { setRange(Number(v)); if (state.connected) loadData(); });
-segs('type', v => { state.type = v; $('#focusSel').hidden = v !== 'candle'; render(); });
+segs('type', v => { state.type = v; $('#focusSel').hidden = v !== 'candle'; render(); syncEnergyButtons(); });
 $('#focusSel').innerHTML = `<option value="BASKET">Basket (approx.)</option>`;
-$('#focusSel').addEventListener('change', e => { state.focus = e.target.value; render(); });
+$('#focusSel').addEventListener('change', e => { state.focus = e.target.value; render(); syncEnergyButtons(); });
 // ---------- indicator settings panel ----------
 function syncIndPanel() {
   const c = state.ind;

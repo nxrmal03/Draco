@@ -164,3 +164,4 @@ table#wtable { width: 100%; border-collapse: collapse; }
 .rsi-label { position: absolute; left: 8px; top: 4px; z-index: 2; font-size: 11px; color: var(--muted); pointer-events: none; }
 .side-card .table-wrap { max-height: 520px; overflow-y: auto; }
 #wtable thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
+.pos-tools[hidden] { display: none; }

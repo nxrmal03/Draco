@@ -23,6 +23,7 @@
   <div class="group" role="group" aria-label="View">
     <button class="seg active" data-scope="fo">F&amp;O Liquidity Basket</button>
     <button class="seg" data-scope="commod">Commodity Basket</button>
+    <button class="seg" data-scope="future">Futuristic Basket</button>
   </div>
   <div class="group" role="group" aria-label="Interval">
     <button class="seg" data-interval="5minute">5m</button>
@@ -50,6 +51,7 @@
     <button class="seg active" data-type="line">Line</button>
     <button class="seg" data-type="candle">Candles</button>
     <select id="focusSel" aria-label="Candle series" hidden></select>
+    <span id="energyBtns" class="pos-tools" hidden><button class="btn" data-focus="CRUDEOIL" title="MCX crude oil futures candles">🛢 Crude oil</button><button class="btn" data-focus="NATURALGAS" title="MCX natural gas futures candles">🔥 Natural gas</button></span>
   </div>
   <div class="ind-wrap">
     <label class="len-inline" title="Donchian lookback length (candles)">DC length
@@ -251,7 +253,7 @@
   <summary>Methodology</summary>
   <div class="method-grid">
     <div><h3>Rebasing</h3><p>Each stock’s close is divided by its close on the first common candle of the selected range and multiplied by 100. A line at 112 means +12% since the start. This compares percentage performance; it is not a z‑score.</p></div>
-    <div><h3>Commodity basket</h3><p>A separate basket of MCX futures: GOLD, SILVER, COPPER, ZINC, ALUMINIUM and CRUDEOIL, equal weight by default. Daily and weekly candles use Kite's continuous futures series (front contract, rolled at expiry), so there is a small price jump at each roll. Intraday candles come from the current front contract only. MCX trades until ~11:30 PM IST, so the evening session is part of each day's candle. The NIFTY 50 overlay is shown for comparison.</p></div>
+    <div><h3>Commodity basket</h3><p>A separate basket of MCX futures: GOLD, SILVER, COPPER, ZINC, ALUMINIUM and CRUDEOIL, equal weight by default. NATURALGAS is also loaded for its own chart (Crude oil / Natural gas buttons) with basket weight 0; give it a weight in the table to include it. Daily and weekly candles use Kite's continuous futures series (front contract, rolled at expiry), so there is a small price jump at each roll. Intraday candles come from the current front contract only. MCX trades until ~11:30 PM IST, so the evening session is part of each day's candle. The NIFTY 50 overlay is shown for comparison.</p></div>
     <div><h3>Universe</h3><p>Members are the most liquid 50% of NSE stocks with stock futures. The F&amp;O list comes from Kite's NFO instrument dump (underlyings of stock futures; index futures excluded). Stocks are ranked by average daily traded value (close × volume) over the last 63 sessions. The list is rebuilt once a day and cached in <code>cache/universe.json</code>. Note: today's list is applied to all history, so the past has survivorship bias.</p></div>
     <div><h3>Weights</h3><p>Every stock starts at weight 1, so after normalization each gets 1/N. Each period's basket return is <code>Σ w<sub>i</sub> · r<sub>i</sub></code>, chain‑linked from 100 with constant weights. When a stock has no candle in a period (listed later, or suspended), it is left out of that period and the other stocks' weights are scaled up. A candle is used only when at least half the selected stocks have it.</p></div>
     <div><h3>Data &amp; alignment</h3><p>OHLCV from Zerodha Kite Connect historical API, validated (non‑positive or malformed candles dropped). Kite equity history is not dividend‑adjusted. The basket only uses timestamps where every selected stock has a candle; other timestamps are skipped and counted, never filled with a zero return.</p></div>

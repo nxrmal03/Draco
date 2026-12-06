@@ -13,7 +13,7 @@ const POS = (() => {
   let items = [];      // live positions for the current instrument, absolute prices
   let prim = null, host = null, arm = null, sel = null, drag = null;
   const ist = t => t + 19800;
-  const instrument = () => (state.type === 'candle' && state.focus !== 'BASKET' ? state.focus : (state.scope === 'commod' ? 'COMMOD_BASKET' : 'BASKET'));
+  const instrument = () => (state.type === 'candle' && state.focus !== 'BASKET' ? state.focus : ({ commod: 'COMMOD_BASKET', future: 'FUTURE_BASKET' }[state.scope] || 'BASKET'));
   const list = () => (store[instrument()] = store[instrument()] || []);
 
   // Prices are stored relative to the close of the anchor bar, so positions survive rebasing to 100

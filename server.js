@@ -27,7 +27,12 @@ const UNIVERSE_FILE = path.join(CACHE_DIR, 'universe.json'); // market data only
 let SYMBOLS = [];
 // Separate commodity basket: MCX futures (front contract). Day candles use Kite's continuous futures
 // series (continuous=1, documented for day candles only); intraday uses the front contract itself.
-const COMMODITIES = ['GOLD', 'SILVER', 'COPPER', 'ZINC', 'ALUMINIUM', 'CRUDEOIL'];
+// User-defined "futuristic" theme basket (NSE cash stocks: IT, power/renewables, electronics, automation).
+const FUTURISTIC = ['PERSISTENT', 'COFORGE', 'TATAELXSI', 'INFY', 'HCLTECH', 'TATAPOWER', 'WAAREEENER', 'SUZLON', 'ADANIGREEN',
+  'PREMIERENE', 'CGPOWER', 'KAYNES', 'MOSCHIP', 'DIXON', 'CYIENT', 'NETWEB', 'E2E', 'ANANTRAJ', 'TECHNOE', 'TATACOMM', 'ABB',
+  'SIEMENS', 'HONAUT', 'SCHNEIDER', 'BBL'];
+// NATURALGAS is loaded for charting (crude / natural gas analysis); its default basket weight is 0 in the UI.
+const COMMODITIES = ['GOLD', 'SILVER', 'COPPER', 'ZINC', 'ALUMINIUM', 'CRUDEOIL', 'NATURALGAS'];
 let universe = loadUniverseCache(); // { day, status, list:[{sym, adv}], total, progress, error }
 // Benchmark: the actual NIFTY 50 index (NSE "INDICES" segment), not an ETF or a synthetic proxy.
 const BENCHMARK = 'NIFTY 50';
@@ -325,7 +330,8 @@ async function apiHistory(url, res) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from || '') || !/^\d{4}-\d{2}-\d{2}$/.test(to || '') || from > to) {
     throw new ApiError(400, 'BAD_INPUT', 'from/to must be YYYY-MM-DD and from <= to');
   }
-  const commod = url.searchParams.get('basket') === 'commod';
+  const basket = url.searchParams.get('basket');
+  const commod = basket === 'commod', future = basket === 'future';
   let symbols, tokOf, contracts = null;
   const continuous = commod && interval === 'day';
   if (commod) {
@@ -333,6 +339,10 @@ async function apiHistory(url, res) {
     symbols = COMMODITIES.slice();
     tokOf = s => m[s] && m[s].token;
     contracts = Object.fromEntries(symbols.filter(s => m[s]).map(s => [s, { tradingsymbol: m[s].tradingsymbol, expiry: m[s].expiry, continuous }]));
+  } else if (future) {
+    const tk = await instrumentTokens();
+    symbols = FUTURISTIC.slice();
+    tokOf = s => tk[s];
   } else {
     ensureUniverse();
     if (!SYMBOLS.length) throw new ApiError(503, 'UNIVERSE_BUILDING', 'Building the F&O universe (ranking stocks by liquidity)…');
@@ -366,7 +376,7 @@ async function apiHistory(url, res) {
       benchmark = { symbol: BENCHMARK, candles: [], error: e.message };
     }
   }
-  sendJson(res, 200, { interval, from, to, basket: commod ? 'commod' : 'fo', symbols, contracts, warnings, series, benchmark, errors, source: 'Zerodha Kite Connect /instruments/historical', fetchedAt: new Date().toISOString() });
+  sendJson(res, 200, { interval, from, to, basket: commod ? 'commod' : future ? 'future' : 'fo', symbols, contracts, warnings, series, benchmark, errors, source: 'Zerodha Kite Connect /instruments/historical', fetchedAt: new Date().toISOString() });
 }
 
 async function apiQuote(url, res) {
@@ -375,7 +385,7 @@ async function apiQuote(url, res) {
   if (url.searchParams.get('basket') === 'commod') {
     const m = await mcxContracts();
     for (const s of COMMODITIES) if (m[s]) inst[s] = 'MCX:' + m[s].tradingsymbol;
-  } else for (const s of SYMBOLS) inst[s] = 'NSE:' + s;
+  } else for (const s of (url.searchParams.get('basket') === 'future' ? FUTURISTIC : SYMBOLS)) inst[s] = 'NSE:' + s;
   inst[BENCHMARK] = 'NSE:' + BENCHMARK;
   const q = Object.values(inst).map(i => 'i=' + encodeURIComponent(i)).join('&');
   const json = await kite(`/quote/ohlc?${q}`, { gate: quoteLimit });
