@@ -71,7 +71,27 @@ test('back-adjust removes the contract-switch gap and keeps the latest prices', 
   const rb = C.backAdjust(b, C.ngExpiry);
   assert.equal(rb.rolls.length, 1); assert.equal(rb.rolls[0].t, b[1].t);
   assert.ok(Math.abs(rb.candles[0].c - 110) < 1e-9);
+  // series ends on the expiry day: wait for the next candle before deciding
+  const e = [day('2026-12-24', 100, 100), day('2026-12-28', 97, 97)];
+  assert.equal(C.backAdjust(e, C.ngExpiry).rolls.length, 0);
   // no expiry in range: unchanged
   const c = [day('2026-12-01', 1, 1), day('2026-12-02', 1, 2)];
   assert.equal(C.backAdjust(c, C.ngExpiry).candles[0], c[0]);
+});
+
+test('MCX metal expiry rules match Kite and skip months without a contract', () => {
+  const E = C.mcxExpiry;
+  assert.equal(E.GOLD(2027, 2), '2027-02-05');   // Kite GOLD27FEBFUT
+  assert.equal(E.GOLD(2027, 1), null);
+  assert.equal(E.GOLD(2026, 12), '2026-12-04');  // 5 Dec 2026 is a Saturday
+  assert.equal(E.SILVER(2027, 3), '2027-03-05'); // Kite SILVER27MARFUT
+  assert.equal(E.SILVER(2027, 4), null);
+  assert.equal(E.COPPER(2026, 12), '2026-12-31');
+  assert.equal(E.COPPER(2018, 10), null);        // bi-monthly before mid-2019
+  assert.equal(E.COPPER(2018, 11), '2018-11-30');
+  assert.equal(E.ZINC(2026, 2), '2026-02-27');   // 28 Feb 2026 is a Saturday
+  assert.equal(E.ALUMINIUM(2026, 12), '2026-12-31');
+  // rollIndexes works with months that have no contract (gold: no January expiry)
+  const k = [day('2027-01-04', 1, 1), day('2027-01-05', 1, 1), day('2027-02-05', 1, 1), day('2027-02-08', 1, 1)];
+  assert.deepEqual([...C.rollIndexes(k, E.GOLD)], [2, 3]);
 });

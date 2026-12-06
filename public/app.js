@@ -374,7 +374,7 @@ function renderNotes(c) {
   $('#viewNote').innerHTML = state.scope === 'future'
     ? `<b>Futuristic stock basket</b> — ${STOCKS.length} NSE stocks across IT, power &amp; renewables, electronics and automation; ${c.selected.length} selected, equal weight by default (edit in the table), normalized to 100%, chain‑linked from 100. Recently listed stocks join the basket from their first candle (the rest are re‑weighted until then). Theme basket chosen by you, not an index.`
     : state.scope === 'commod'
-    ? `<b>Commodity basket</b> — MCX futures: ${STOCKS.map(s => esc(s.sym)).join(', ')}. ${c.selected.length} selected, equal weight by default, normalized to 100%, chain‑linked from 100. ${state.interval === 'day' || state.interval === 'week' ? `Daily history uses Kite continuous futures (front contract, rolled at expiry). Crude oil and natural gas are back‑adjusted at each roll (${Object.entries(state.data.adjusted || {}).map(([k, n]) => `${esc(k)}: ${n} rolls`).join(', ') || 'none in range'}), so the contract switch is not a price jump and the latest prices are the current contract's; earlier prices are scaled. The metals still show small roll jumps.` : 'Intraday uses the current front contract only, so history starts when that contract was listed.'} Contracts: ${Object.entries(state.data.contracts || {}).map(([k, v]) => `${esc(v.tradingsymbol)} (exp ${esc(v.expiry)})`).join(', ')}.`
+    ? `<b>Commodity basket</b> — MCX futures: ${STOCKS.map(s => esc(s.sym)).join(', ')}. ${c.selected.length} selected, equal weight by default, normalized to 100%, chain‑linked from 100. ${state.interval === 'day' || state.interval === 'week' ? `Daily history uses Kite continuous futures (front contract, rolled at expiry). All of them are back‑adjusted at each roll (${Object.entries(state.data.adjusted || {}).map(([k, n]) => `${esc(k)} ${n}`).join(', ') || 'none in range'}), so the contract switch is not a price jump and the latest prices are the current contracts'; earlier prices are scaled.` : 'Intraday uses the current front contract only, so history starts when that contract was listed.'} Contracts: ${Object.entries(state.data.contracts || {}).map(([k, v]) => `${esc(v.tradingsymbol)} (exp ${esc(v.expiry)})`).join(', ')}.`
     : `<b>F&amp;O liquidity basket</b> — top 50% of F&amp;O stocks by 63‑session average traded value; ${c.selected.length} selected, equal weight by default (edit in the table), normalized to 100%, chain‑linked from 100. Stocks without a candle in a period are left out of that period and the rest are re‑weighted.`;
   const dropped = c.aligned.dropped.length;
   const errs = Object.keys(state.data.errors || {});
@@ -429,7 +429,7 @@ async function loadData() {
     const scope = state.scope;
     const d = await api(`/api/history?interval=${fetchInterval}&from=${from}&to=${to}${scope !== 'fo' ? '&basket=' + scope : ''}`);
     if (scope !== state.scope) return; // basket switched while loading
-    if (scope === 'commod' && fetchInterval === 'day') backAdjustEnergy(d);
+    if (scope === 'commod' && fetchInterval === 'day') backAdjustCommodities(d);
     if (state.interval === 'week') {
       for (const s of Object.keys(d.series)) d.series[s] = Calc.resampleWeekly(d.series[s]);
       if (d.benchmark && d.benchmark.candles) d.benchmark.candles = Calc.resampleWeekly(d.benchmark.candles);
@@ -445,12 +445,11 @@ async function loadData() {
     state.data = null; clearSeries(); handleError(e);
   }
 }
-// Crude oil and natural gas: ratio back-adjust Kite's continuous daily series, so the jump when it switches to the
-// next contract is removed and the latest prices are the current contract's (see Calc.backAdjust). Metals stay raw.
-const ROLL_RULES = { NATURALGAS: Calc.ngExpiry, CRUDEOIL: Calc.crudeExpiry };
-function backAdjustEnergy(d) {
+// MCX commodities: ratio back-adjust Kite's continuous daily series, so the jump when it switches to the next
+// contract is removed and the latest prices are the current contract's (see Calc.backAdjust / Calc.mcxExpiry).
+function backAdjustCommodities(d) {
   d.adjusted = {};
-  for (const [sym, rule] of Object.entries(ROLL_RULES)) {
+  for (const [sym, rule] of Object.entries(Calc.mcxExpiry)) {
     const k = d.series[sym];
     if (!k || k.length < 2 || !(d.contracts && d.contracts[sym] && d.contracts[sym].continuous)) continue;
     const r = Calc.backAdjust(k, rule);

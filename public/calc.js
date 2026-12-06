@@ -309,7 +309,7 @@
       let y = +a.slice(0, 4), m = +a.slice(5, 7);
       for (let k = 0; k < 3; k++) {
         const e = expiryFn(y, m);
-        if (e >= a && e <= b) { out.add(i); break; }
+        if (e && e >= a && e <= b) { out.add(i); break; }
         if (++m > 12) { m = 1; y++; }
       }
     }
@@ -330,20 +330,47 @@
     return new Date(d).toISOString().slice(0, 10);
   }
 
+  const onOrBefore = ms => { while (!isWeekday(ms)) ms -= DAY; return ms; };
+  const isoDay = ms => new Date(ms).toISOString().slice(0, 10);
+  const lastBizDay = (y, m) => isoDay(onOrBefore(Date.UTC(y, m, 0)));   // last weekday of month m (1..12)
+  const fifthBizDay = (y, m) => isoDay(onOrBefore(Date.UTC(y, m - 1, 5))); // the 5th, or the weekday before it
+  /**
+   * MCX expiry rule per commodity: fn(y, m) -> 'YYYY-MM-DD', or null when month m has no contract. Weekends only
+   * (holidays ignored). Each matches Kite's current contract expiry and the roll gaps in the 2010–2026 daily data.
+   * Gold: Feb/Apr/Jun/Aug/Oct/Dec on the 5th. Silver: Mar/May/Jul/Sep/Dec on the 5th. Zinc, aluminium: monthly on
+   * the last business day. Copper: the same, but only Feb/Apr/Jun/Aug/Nov until mid-2019.
+   */
+  const mcxExpiry = {
+    NATURALGAS: ngExpiry,
+    CRUDEOIL: crudeExpiry,
+    GOLD: (y, m) => (m % 2 === 0 ? fifthBizDay(y, m) : null),
+    SILVER: (y, m) => ([3, 5, 7, 9, 12].includes(m) ? fifthBizDay(y, m) : null),
+    COPPER: (y, m) => (y * 100 + m >= 201907 || [2, 4, 6, 8, 11].includes(m) ? lastBizDay(y, m) : null),
+    ZINC: lastBizDay,
+    ALUMINIUM: lastBizDay,
+  };
+
   /**
    * Ratio back-adjusted continuous futures. Kite's continuous daily series switches to the next contract on the
    * expiry day or the day after, which shows up as a price jump. For each expiry, the switch candle is whichever of
    * those two candles has the larger overnight gap |ln(open / previous close)|. Every earlier candle is multiplied by
    * open / previous close at the switch, so the latest prices stay the real current-contract prices and only the
-   * contract-switch gaps are removed. Volume is unchanged. Returns { candles, rolls: [{ t, factor }] }.
+   * contract-switch gaps are removed. Volume is unchanged. If the latest candle is an expiry day, its roll is decided
+   * once the next candle exists. Returns { candles, rolls: [{ t, factor }] }.
    */
   function backAdjust(candles, expiryFn) {
     const flagged = [...rollIndexes(candles, expiryFn)].sort((a, b) => a - b);
     const gap = i => Math.abs(Math.log(candles[i].o / candles[i - 1].c));
+    const last = candles.length - 1, lastDate = last >= 0 ? istDate(candles[last].t) : '';
+    const lastIsExpiry = last >= 0 && expiryFn(+lastDate.slice(0, 4), +lastDate.slice(5, 7)) === lastDate;
     const switches = new Set();
     for (let g = 0; g < flagged.length; g++) {
-      let best = flagged[g];
+      const first = flagged[g];
+      let best = first;
       while (g + 1 < flagged.length && flagged[g + 1] === flagged[g] + 1) { g++; if (gap(flagged[g]) > gap(best)) best = flagged[g]; }
+      // The latest candle is an expiry day and the next candle isn't in yet: Kite usually switches the day after,
+      // so wait for it rather than treat today's real gap as a roll.
+      if (first === last && lastIsExpiry) continue;
       switches.add(best);
     }
     const out = new Array(candles.length), rolls = [];
@@ -418,5 +445,5 @@
   function zeros(symbols) { const o = {}; for (const s of symbols) o[s] = 0; return o; }
 
   return { align, rebase, normalize, chainIndex, donchian, donchianSeries, fibLevels, resampleWeekly, pearson, rollingCorrelation, directionalAgreement, returns, ema, relVolume, basketVolume, rsi,
-    istDate, ngExpiry, crudeExpiry, rollIndexes, backAdjust, sessions, sessionVol, nthWeekday, etToUnix, eiaTimes };
+    istDate, ngExpiry, crudeExpiry, mcxExpiry, rollIndexes, backAdjust, sessions, sessionVol, nthWeekday, etToUnix, eiaTimes };
 });
