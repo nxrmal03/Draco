@@ -27,6 +27,19 @@ INDEX_NAMES = {
 }
 FUTURE_SUFFIX = re.compile(r"\d{2}[A-Z]{3}FUT$")
 HISTORY_DAYS = 370
+_TOKEN_FILE = Path.home() / ".draco" / "kite_token"
+
+
+def _read_token_file():
+    """Return access_token from ~/.draco/kite_token if present and not expired."""
+    try:
+        data = json.loads(_TOKEN_FILE.read_text())
+        from datetime import timezone
+        if datetime.fromisoformat(data["expires_at"]) > datetime.now(timezone.utc):
+            return data["access_token"]
+    except Exception:
+        pass
+    return None
 
 
 class Kite:
@@ -225,8 +238,10 @@ def main():
     if session > now.date() or (session == now.date() and (now.hour, now.minute) < (16, 0)):
         parser.exit(1, "Use a completed market session. Run today's scan after 4 PM IST.\n")
     key, token = os.environ.get("KITE_API_KEY"), os.environ.get("KITE_ACCESS_TOKEN")
+    if not token:
+        token = _read_token_file()
     if not key or not token:
-        parser.exit(1, "Set KITE_API_KEY and a fresh KITE_ACCESS_TOKEN in GitHub Actions secrets.\n")
+        parser.exit(1, "Set KITE_API_KEY and KITE_ACCESS_TOKEN, or log in via DRACO to write ~/.draco/kite_token.\n")
     try:
         with psycopg.connect(host=os.environ["SUPABASE_DB_HOST"], user=os.environ["SUPABASE_DB_USER"],
                              password=os.environ["SUPABASE_DB_PASSWORD"], dbname="postgres",

@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 import os
 
-from daily import IST, Kite, crossover
+from daily import IST, Kite, crossover, _read_token_file
 
 
 def monday(day):
@@ -106,7 +106,10 @@ def main():
     if week != monday(week) or week >= current_week:
         parser.error("--week-start must be the Monday of a completed week.")
     try:
-        kite = Kite(os.environ["KITE_API_KEY"], os.environ["KITE_ACCESS_TOKEN"])
+        token = os.environ.get("KITE_ACCESS_TOKEN") or _read_token_file()
+        if not token:
+            parser.exit(1, "Set KITE_ACCESS_TOKEN, or log in via DRACO to write ~/.draco/kite_token.\n")
+        kite = Kite(os.environ["KITE_API_KEY"], token)
         with psycopg.connect(host=os.environ["SUPABASE_DB_HOST"], user=os.environ["SUPABASE_DB_USER"],
                              password=os.environ["SUPABASE_DB_PASSWORD"], dbname="postgres",
                              port=5432, sslmode="require", connect_timeout=15) as db:

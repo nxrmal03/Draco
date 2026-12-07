@@ -91,6 +91,21 @@ function secondsToKiteExpiry(now = Date.now()) {
   return Math.max(60, Math.round((next - ist) / 1000));
 }
 
+// ---- shared token file: written after OAuth, read by screener scripts ----
+async function writeKiteToken(accessToken) {
+  const dir = path.join(process.env.HOME || require('node:os').homedir(), '.draco');
+  const file = path.join(dir, 'kite_token');
+  try {
+    await fs.promises.mkdir(dir, { recursive: true });
+    // expires at next 6 AM IST (same window as session store)
+    const expiresAt = new Date(Date.now() + secondsToKiteExpiry() * 1000).toISOString();
+    await fs.promises.writeFile(file, JSON.stringify({ access_token: accessToken, expires_at: expiresAt }), { mode: 0o600 });
+    console.log('[auth] token file written');
+  } catch (err) {
+    console.log(`[auth] token file write failed: ${err.message}`);
+  }
+}
+
 // ---- rate limiting: historical 3 req/s, quote 1 req/s (Kite docs) ----
 function limiter(perSec) {
   let next = 0;
@@ -486,6 +501,7 @@ async function callback(url, res) {
     return redirectHome(res, 'session_failed');
   }
   console.log('[auth] connected');
+  await writeKiteToken(json.data.access_token);
   await saveSession({ accessToken: json.data.access_token, userId: json.data.user_id, loginTime: json.data.login_time });
   if (!SERVERLESS) ensureUniverse();
   redirectHome(res, 'connected');
