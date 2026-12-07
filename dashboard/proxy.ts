@@ -1,27 +1,41 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 
 export function proxy(req: NextRequest) {
-  const password = process.env.DASHBOARD_PASSWORD;
-  const expected =
-    "Basic " + Buffer.from("nirmal:" + password).toString("base64");
-  const digest = (s: string) => createHash("sha256").update(s).digest();
-  if (
-    !password ||
-    !timingSafeEqual(
-      digest(expected),
-      digest(req.headers.get("authorization") || ""),
-    )
-  ) {
-    return new NextResponse("Sign in to Swing Trading Screener", {
-      status: 401,
-      headers: {
-        "WWW-Authenticate": 'Basic realm="Swing Trading Screener"',
-        "Cache-Control": "no-store",
-      },
+  const configured = process.env.DRACO_INTERNAL_SECRET ?? "";
+  const received = req.headers.get("x-draco-internal") ?? "";
+
+  // Fail closed: no secret configured means every request is rejected
+  if (!configured) {
+    return new NextResponse("Forbidden", {
+      status: 403,
+      headers: { "Cache-Control": "no-store" },
     });
   }
+
+  // timingSafeEqual requires identical byte lengths
+  const a = Buffer.from(configured);
+  const b = Buffer.from(received);
+  const match =
+    a.byteLength === b.byteLength && timingSafeEqual(a, b);
+
+  if (!match) {
+    return new NextResponse("Forbidden", {
+      status: 403,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+
   const response = NextResponse.next();
   response.headers.set("Cache-Control", "private, no-store");
   return response;
 }
+
+export const config = {
+  matcher: [
+    // Protect the root and all routes except Next.js internals and static assets.
+    // Two patterns needed: one for root (/), one for paths with segments after it.
+    "/",
+    "/((?!_next/static|_next/image|favicon.ico).*)",
+  ],
+};
