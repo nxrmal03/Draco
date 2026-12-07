@@ -1,0 +1,45 @@
+name: Kite F&O weekly screener
+on:
+  # schedule disabled until Phase 6 approval; use workflow_dispatch for manual runs
+  # schedule:
+  #   - cron: '23 18 * * 1'
+  #     timezone: Asia/Kolkata
+  workflow_dispatch:
+    inputs:
+      week_start:
+        description: Monday in YYYY-MM-DD (blank scans the last completed week)
+        type: string
+      compare_universe:
+        description: Kite universe snapshot in YYYY-MM-DD for a read-only comparison
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: nse-weekly-standalone
+  cancel-in-progress: false
+jobs:
+  weekly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    defaults:
+      run:
+        working-directory: screener/
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - env:
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          SUPABASE_DB_HOST: ${{ vars.SUPABASE_DB_HOST }}
+          SUPABASE_DB_USER: ${{ vars.SUPABASE_DB_USER }}
+          KITE_API_KEY: ${{ secrets.KITE_API_KEY }}
+          KITE_ACCESS_TOKEN: ${{ secrets.KITE_ACCESS_TOKEN }}
+          WEEK_START: ${{ inputs.week_start }}
+          COMPARE_UNIVERSE: ${{ inputs.compare_universe }}
+        run: |
+          args=()
+          if [[ -n "$WEEK_START" ]]; then args+=(--week-start "$WEEK_START"); fi
+          if [[ -n "$COMPARE_UNIVERSE" ]]; then args+=(--compare-universe "$COMPARE_UNIVERSE"); fi
+          python weekly.py "${args[@]}"

@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 import os
 
-from kite_daily_scan import IST, Kite, crossover
+from daily import IST, Kite, crossover
 
 
 def monday(day):
