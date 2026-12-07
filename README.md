@@ -2,6 +2,48 @@
 
 A dark, charting‑platform‑style dashboard for weighted stock and commodity baskets (F&O liquidity basket, Futuristic theme basket, MCX commodity basket), built on **Zerodha Kite Connect** data. Zero npm dependencies (Node ≥ 18). The chart library (lightweight‑charts 4.1.3) loads from unpkg.
 
+## Local setup (full stack)
+
+DRACO runs as two services behind one URL and one password.
+
+| Service | Port | Command |
+|---|---|---|
+| DRACO (Node server) | 5180 | `source .env && PORT=5180 node server.js` |
+| Screener (Next.js dashboard) | 3000 | `cd dashboard && npm run dev` |
+
+**Environment files:**
+
+`Draco/.env`:
+```
+SCREENER_UPSTREAM=http://127.0.0.1:3000
+DRACO_INTERNAL_SECRET=<random-secret>
+APP_PASSWORD=<your-local-password>
+KITE_API_KEY=<from-developers.kite.trade>
+KITE_API_SECRET=<from-developers.kite.trade>
+```
+
+`Draco/dashboard/.env.local`:
+```
+DRACO_INTERNAL_SECRET=<same-secret-as-above>
+DASHBOARD_DATABASE_URL=postgresql://postgres.<ref>:<password>@<host>:5432/postgres
+```
+
+The `DASHBOARD_DATABASE_URL` is a Supabase PostgreSQL connection string — get it from **Supabase Dashboard → Settings → Database → URI**.
+
+Once both servers are running, open <http://127.0.0.1:5180>, enter your `APP_PASSWORD`, and both modules are accessible under one authenticated session:
+- Trading dashboard: `http://127.0.0.1:5180`
+- Daily screener: `http://127.0.0.1:5180/screener?view=Daily`
+- Weekly screener: `http://127.0.0.1:5180/screener?view=Weekly`
+
+**Run automated tests:**
+```bash
+node --test test/          # 124 Node.js tests
+python3 -m pytest -q       # 66 Python tests
+npx playwright test        # 77 E2E tests (starts both servers automatically)
+```
+
+The Playwright suite uses fixture data (no live credentials required). Set `DRACO_TEST_FIXTURE=1` only via Playwright's webServer config — never in production.
+
 ## Configure credentials
 
 1. Create an app at <https://developers.kite.trade/apps>. Set its **Redirect URL** to `http://127.0.0.1:5180/auth/callback`.
