@@ -47,7 +47,8 @@ def _read_token_file(api_key: str = "") -> Optional[str]:
             if st.st_mode & 0o077:
                 return None  # group/other bits set — refuse to use
         data = json.loads(p.read_text())
-        if datetime.fromisoformat(data["expires_at"]) <= datetime.now(timezone.utc):
+        expires_str = data["expires_at"].replace("Z", "+00:00")
+        if datetime.fromisoformat(expires_str) <= datetime.now(timezone.utc):
             return None
         # If the file carries an API key fingerprint, verify it matches
         stored_hash = data.get("api_key_hash", "")
