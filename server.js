@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { createStore } = require('./lib/store');
+const { createScreenerProxy } = require('./lib/screener-proxy');
 
 const SERVERLESS = Boolean(process.env.VERCEL);
 if (!SERVERLESS) loadDotEnv(path.join(__dirname, '.env'));
@@ -17,10 +18,16 @@ const API_SECRET = process.env.KITE_API_SECRET || '';
 const APP_PASSWORD = process.env.APP_PASSWORD || '';
 const PORT = Number(process.env.PORT || 5180);
 const HOST = process.env.HOST || '127.0.0.1';
+const SCREENER_UPSTREAM = process.env.SCREENER_UPSTREAM || '';
+const DRACO_INTERNAL_SECRET = process.env.DRACO_INTERNAL_SECRET || '';
 const KITE_API = 'https://api.kite.trade';
 const KITE_LOGIN = 'https://kite.zerodha.com/connect/login';
 
 const store = createStore();
+
+// Screener proxy — initialised after gateOk is defined (see bottom of section).
+let proxyScreener;
+
 const K = {
   session: 'draco:session', universe: 'draco:universe', wip: 'draco:universe:wip', lock: 'draco:universe:lock',
   oauth: s => 'draco:oauth:' + s, fail: ip => 'draco:gate:fail:' + crypto.createHash('sha256').update(ip).digest('hex').slice(0, 16),
@@ -345,6 +352,10 @@ async function handler(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const p = url.pathname;
   try {
+    // Route /screener and /screener/* to the Next.js upstream via the reverse proxy.
+    if (p === '/screener' || p.startsWith('/screener/')) {
+      return await proxyScreener(req, res, url);
+    }
     const dynamic = p.startsWith('/api/') || p.startsWith('/auth/') || p.startsWith('/gate/');
     if (dynamic) {
       if (CONFIG_ERROR) throw new ApiError(503, 'NOT_CONFIGURED', CONFIG_ERROR);
@@ -403,6 +414,14 @@ function gateOk(req) {
   const want = Buffer.from(gateSig(exp)), got = Buffer.from(c);
   return want.length === got.length && crypto.timingSafeEqual(want, got);
 }
+// Initialise the screener reverse proxy after gateOk is defined.
+proxyScreener = createScreenerProxy({
+  getUpstream: () => SCREENER_UPSTREAM,
+  getSecret: () => DRACO_INTERNAL_SECRET,
+  gateOk,
+  timeoutMs: 30000,
+});
+
 const secureReq = req => SERVERLESS || req.headers['x-forwarded-proto'] === 'https';
 const clientIp = req => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || 'unknown';
 async function gateLogin(req, res) {
