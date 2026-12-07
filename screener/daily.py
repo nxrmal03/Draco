@@ -39,13 +39,19 @@ def _token_file():
 def _read_token_file(api_key: str = "") -> Optional[str]:
     """Return access_token from the token file if present, unexpired, and key-matched."""
     try:
+        import stat as _stat
         from datetime import timezone
         p = _token_file()
-        # Validate permissions: owner-readable only (skip on Windows)
         if hasattr(os, "stat"):
-            st = p.stat()
-            if st.st_mode & 0o077:
-                return None  # group/other bits set — refuse to use
+            lst = p.lstat()  # do not follow symlinks
+            if _stat.S_ISLNK(lst.st_mode):
+                return None  # symlink — refuse
+            if not _stat.S_ISREG(lst.st_mode):
+                return None  # must be a regular file
+            if lst.st_uid != os.getuid():
+                return None  # must be owned by the current user
+            if lst.st_mode & 0o077:
+                return None  # group/other bits set — refuse
         data = json.loads(p.read_text())
         expires_str = data["expires_at"].replace("Z", "+00:00")
         if datetime.fromisoformat(expires_str) <= datetime.now(timezone.utc):

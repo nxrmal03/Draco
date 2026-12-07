@@ -113,13 +113,32 @@ class TestReadTokenFile(unittest.TestCase):
         _make_token(self.tmp, mode=0o600)
         self.assertIsNotNone(_read_token_file("mykey"))
 
-    def test_symlink_target_still_readable(self):
-        # _read_token_file follows symlinks; it only checks the resolved stat.
-        # The real security (refusing to WRITE through a symlink) is in server.js.
+    def test_symlink_refused_on_read(self):
+        # _read_token_file must refuse to read through a symlink (lstat check).
         _make_token(self.tmp, mode=0o600, is_symlink=True)
-        # The symlink target has 0o600 so it should be readable
-        result = _read_token_file("mykey")
-        self.assertEqual(result, "tok_abc")
+        self.assertIsNone(_read_token_file("mykey"))
+
+    def test_non_regular_file_refused(self):
+        # A FIFO or other special file must be refused.
+        import stat as _stat
+        p = self.tmp / "kite_token"
+        try:
+            os.mkfifo(p)
+        except AttributeError:
+            self.skipTest("mkfifo not available on this platform")
+        self.assertIsNone(_read_token_file("mykey"))
+
+    def test_wrong_owner_refused(self):
+        # If the file uid != current user, refuse (tested by mocking lstat).
+        import unittest.mock as mock
+        import stat as _stat
+        _make_token(self.tmp)
+        st = self.tmp.joinpath("kite_token").stat()
+        fake = mock.MagicMock()
+        fake.st_mode = st.st_mode
+        fake.st_uid = os.getuid() + 1  # different owner
+        with mock.patch("pathlib.Path.lstat", return_value=fake):
+            self.assertIsNone(_read_token_file("mykey"))
 
     def test_env_var_absent_uses_caller_supplied_key(self):
         """KITE_ACCESS_TOKEN absent → falls back to file; file key matches."""
