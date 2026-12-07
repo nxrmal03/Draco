@@ -1,0 +1,107 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+body {
+  margin: 0;
+  background: #f4f6f4;
+  color: #18362e;
+  font:
+    15px system-ui,
+    sans-serif;
+}
+header {
+  background: #153e33;
+  color: white;
+  padding: 18px 5%;
+  display: flex;
+  justify-content: space-between;
+}
+main {
+  max-width: 1200px;
+  margin: auto;
+  padding: 24px 4%;
+}
+nav,
+form {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+nav a,
+button {
+  padding: 8px 14px;
+  border-radius: 5px;
+}
+nav a[aria-current],
+button {
+  background: #165a45;
+  color: white;
+}
+h1 {
+  font-size: 30px;
+  margin: 24px 0;
+  font-weight: 700;
+}
+h2 {
+  font-size: 21px;
+  font-weight: 650;
+}
+h3 {
+  font-size: 17px;
+  font-weight: 600;
+}
+section {
+  background: white;
+  border: 1px solid #cfdad4;
+  padding: 20px;
+  margin: 16px 0;
+  border-radius: 10px;
+}
+p,
+h3,
+form {
+  margin: 12px 0;
+}
+label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+input,
+select {
+  border: 1px solid #b4c5bc;
+  padding: 7px;
+  border-radius: 4px;
+}
+form {
+  align-items: end;
+}
+table {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+td,
+th {
+  text-align: right;
+  padding: 10px;
+  white-space: nowrap;
+  border-bottom: 1px solid #dce4df;
+}
+th {
+  font-size: 12px;
+}
+td:first-child,
+th:first-child {
+  text-align: left;
+}
+summary,
+button {
+  cursor: pointer;
+}
+.gain,
+details a {
+  color: #097548;
+}
+details a {
+  text-decoration: underline;
+}
