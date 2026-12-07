@@ -177,11 +177,11 @@ const INTERNAL_SECRET = process.env.DRACO_INTERNAL_SECRET || '';
 proxyReq.setHeader('X-Draco-Internal', INTERNAL_SECRET);
 ```
 
-**Next.js `middleware.ts` — validates the secret:**
+**Next.js `proxy.ts` — validates the secret:**
 
-> **Migration note:** The existing `dashboard/proxy.ts` exports a named function `proxy()`. Next.js App Router requires the file to be named **`middleware.ts`** (or `middleware.js`) at the `dashboard/` root, with a **default export** named `middleware`. The existing `proxy.ts` does NOT fire as middleware — rename it to `middleware.ts` and change the export from `export function proxy(...)` to `export function middleware(...)`. The existing Basic Auth logic inside it is replaced entirely by the shared-secret check below.
+> **Next.js 16 naming (confirmed via Context7 / official docs):** Next.js 16 **renamed** `middleware.ts` → `proxy.ts` and `export function middleware` → `export function proxy`. The convention is `proxy.ts` at the project root (same level as `app/`) with a named `proxy` export. The existing `dashboard/proxy.ts` with `export function proxy(...)` is **already correct** for Next.js 16 and must NOT be renamed. Revision 3 of this document incorrectly stated that `proxy.ts` must be renamed to `middleware.ts` — that correction is superseded by this note.
 >
-> **Next.js version:** `^16.5.0` (from `dashboard/package.json`). The `matcher` config and `NextRequest`/`NextResponse` API used below are stable across Next.js 13+.
+> **Next.js version:** `^16.5.0` (from `dashboard/package.json`). Node.js 26.13.0 confirmed compatible.
 
 ```ts
 import { timingSafeEqual } from 'node:crypto';
@@ -596,7 +596,7 @@ Draco/
 │   │   ├── page.tsx
 │   │   └── style.css
 │   ├── lib/data.ts
-│   ├── middleware.ts           ← replaces proxy.ts; validates X-Draco-Internal
+│   ├── proxy.ts                ← Next.js 16 convention; replaces Basic Auth with X-Draco-Internal check
 │   ├── next.config.mjs        ← add basePath: '/screener', hostname binding
 │   ├── package.json
 │   ├── supabase-root-2021.crt
@@ -674,7 +674,7 @@ Draco/
      basePath: '/screener',
    };
    ```
-3. Add `dashboard/middleware.ts` (§8.2). Remove `dashboard/proxy.ts`.
+3. Update `dashboard/proxy.ts` (§8.2): replace Basic Auth with `X-Draco-Internal` shared-secret check using `timingSafeEqual`. The file and export name `proxy` are already correct for Next.js 16.
 4. Add `DRACO_INTERNAL_SECRET` to `dashboard/.env.local`.
 5. Run `cd dashboard && npm run dev -- --hostname 127.0.0.1`.
 6. Navigate to `http://127.0.0.1:3000/screener` — confirm it loads (middleware passes with correct secret in header; this is tested via Next.js dev with the env var set).

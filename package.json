@@ -4,10 +4,16 @@
   "version": "1.0.0",
   "type": "commonjs",
   "description": "DRACO: stock and commodity basket charting dashboard on Zerodha Kite Connect",
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "dev": "./dev.sh",
     "start": "node server.js",
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
   }
 }
