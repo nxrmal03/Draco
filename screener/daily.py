@@ -235,7 +235,7 @@ def main():
                 db.execute("SET TRANSACTION READ ONLY")
                 run(db, Kite(key, token), session, now.date(), args.compare_universe)
                 return
-            db.execute(Path(__file__).with_name("kite_daily.sql").read_text())
+            db.execute(Path(__file__).with_name("schema_daily.sql").read_text())
             db.commit()
             if args.skip_complete and db.execute(
                 "SELECT 1 FROM kite_daily.scan_runs WHERE session=%s AND status='success'", (session,)

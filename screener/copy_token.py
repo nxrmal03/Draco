@@ -3,7 +3,7 @@ from getpass import getpass
 import subprocess
 import sys
 
-from kite_login import login
+from login import login
 
 
 def main():

@@ -113,7 +113,7 @@ def main():
             if args.compare_universe:
                 db.execute("SET TRANSACTION READ ONLY")
             else:
-                db.execute(Path(__file__).with_name("kite_weekly.sql").read_text())
+                db.execute(Path(__file__).with_name("schema_weekly.sql").read_text())
                 db.commit()
             scan(db, kite, week, args.compare_universe)
     except KeyError as error:
