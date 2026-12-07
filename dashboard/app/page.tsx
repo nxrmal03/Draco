@@ -23,7 +23,7 @@ export default async function Page({
   const frames: Frame[] =
     view === "Daily" || view === "Weekly" ? [view] : ["Daily", "Weekly"];
   const nav = (
-    <nav>
+    <nav className="view-nav">
       {["Overview", "Daily", "Weekly", "History"].map((v) => (
         <a
           aria-current={v === view ? "page" : undefined}
@@ -43,19 +43,21 @@ export default async function Page({
           return (
             <section key={frame}>
               <h2>{frame} scan history</h2>
-              {history.length === 0 && <p>No saved runs</p>}
+              {history.length === 0 && <div className="state-banner info"><p>No saved runs found.</p></div>}
               {history.map((r) => (
-                <details key={r.day}>
+                <details key={r.day} className="hist-entry">
                   <summary>
-                    {r.day} · {r.status} · {r.match_count ?? "Unavailable"}{" "}
-                    matches
+                    <div className="run-head">
+                      <span>{r.day}</span>
+                      <span className={`status-badge ${r.status}`}>{r.match_count ?? "—"} signals</span>
+                    </div>
                   </summary>
-                  <p>
+                  <p className="meta">
                     {time(r.completed_at)} · Eligible{" "}
-                    {r.eligible_count ?? "Unavailable"} · Unmapped{" "}
-                    {r.unmapped_count ?? "Unavailable"}
+                    {r.eligible_count ?? "—"} · Unmapped{" "}
+                    {r.unmapped_count ?? "—"}
                   </p>
-                  <p>Incomplete history: {r.missing || "Unavailable"}</p>
+                  <p className="meta">Incomplete history: {r.missing || "none"}</p>
                 </details>
               ))}
             </section>
@@ -118,43 +120,35 @@ export default async function Page({
               </form>
             )}
             {!run ? (
-              <p>
-                No persisted {frame.toLowerCase()} run for{" "}
-                {day || "this timeframe"}.
-              </p>
+              <div className="state-banner info">
+                <p>No persisted {frame.toLowerCase()} run for {day || "this timeframe"}.</p>
+              </div>
             ) : (
               <>
-                <h3>
-                  {frame === "Weekly" ? "Week starting" : "Session"} {day} ·{" "}
-                  {run.match_count ?? "Unavailable"} signals
-                </h3>
+                <div className="run-head">
+                  <h3>{frame === "Weekly" ? "Week starting" : "Session"} {day}</h3>
+                  <span className={`status-badge ${run.status}`}>{run.match_count ?? "—"} signals</span>
+                </div>
                 {run.last && (
-                  <p>
+                  <p className="meta">
                     Final session {run.last} · Universe {run.snapshot}
                   </p>
                 )}
-                <p>
+                <p className="meta">
                   Latest success{" "}
-                  {success ? time(success.completed_at) : "Unavailable"} · Scan
-                  age{" "}
-                  {Math.max(
-                    0,
-                    Math.floor(
-                      (Date.now() - run.completed_at.getTime()) / 3600000,
-                    ),
-                  )}
-                  h
+                  {success ? time(success.completed_at) : "Unavailable"} · Scan age{" "}
+                  {Math.max(0, Math.floor((Date.now() - run.completed_at.getTime()) / 3600000))}h
                 </p>
                 {run.status === "failed" ? (
-                  <p>Saved scan failed.</p>
+                  <div className="state-banner error"><p>Saved scan failed — no signal data available.</p></div>
                 ) : !filtered.length ? (
-                  <p>
+                  <div className="state-banner info"><p>
                     {!rows.length && run.match_count === 0
                       ? "Completed with zero matches."
                       : rows.length
                         ? "No symbols match these filters."
                         : "Signal rows unavailable."}
-                  </p>
+                  </p></div>
                 ) : (
                   <div className="overflow-x-auto">
                     <table>
@@ -246,7 +240,9 @@ export default async function Page({
       <>
         {nav}
         <h1>Scan data unavailable</h1>
-        <p>{reasons[code] || "The database query failed. Refresh to retry."}</p>
+        <div className="state-banner error">
+          <p>{reasons[code] || "The database query failed. Refresh to retry."}</p>
+        </div>
       </>
     );
   }

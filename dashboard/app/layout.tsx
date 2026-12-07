@@ -1,14 +1,19 @@
 import "./style.css";
-export const metadata = { title: "Swing Trading Screener" };
+export const metadata = { title: "DRACO · Screener" };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>
-        <header>
-          <b>Swing Trading Screener</b>
-          <small>NSE F&amp;O</small>
+        <header className="topbar">
+          <div className="brand"><span className="logo">◆</span> DRACO</div>
+          <nav className="app-nav" aria-label="Modules">
+            <a className="app-nav-link" href="/">Dashboard</a>
+            <a className="app-nav-link active" href="/screener" aria-current="page">Screener</a>
+          </nav>
         </header>
-        <main>{children}</main>
+        <div className="page-wrap">
+          {children}
+        </div>
       </body>
     </html>
   );
