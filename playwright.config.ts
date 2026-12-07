@@ -53,7 +53,8 @@ export default defineConfig({
     {
       command: 'node server.js',
       url: 'http://127.0.0.1:5180',
-      reuseExistingServer: true,
+      // Same policy as Next.js: always start fresh in CI for a cold-start run.
+      reuseExistingServer: !process.env.CI,
       timeout: 15_000,
       env: {
         PORT: '5180',
@@ -66,8 +67,14 @@ export default defineConfig({
       command: 'npm run dev',
       cwd: path.resolve(__dirname, 'dashboard'),
       url: 'http://127.0.0.1:3000/screener',
-      reuseExistingServer: true,
+      // Always start fresh so DRACO_TEST_FIXTURE=1 is guaranteed active.
+      // A stale reused Next.js instance without that env var would render the
+      // error state instead of fixture data, breaking all table assertions.
+      reuseExistingServer: false,
       timeout: 60_000,
+      env: {
+        DRACO_TEST_FIXTURE: '1',
+      },
     },
   ],
 });
