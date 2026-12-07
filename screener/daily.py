@@ -1,4 +1,6 @@
 """Daily F&O Donchian screener using only Kite instruments and historical candles."""
+from __future__ import annotations
+
 import argparse
 import csv
 from datetime import date, datetime, timedelta
@@ -10,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import time
+from typing import Optional
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -33,7 +36,7 @@ def _token_file():
     return Path(base) / "kite_token" if base else Path.home() / ".draco" / "kite_token"
 
 
-def _read_token_file(api_key: str = "") -> str | None:
+def _read_token_file(api_key: str = "") -> Optional[str]:
     """Return access_token from the token file if present, unexpired, and key-matched."""
     try:
         from datetime import timezone
