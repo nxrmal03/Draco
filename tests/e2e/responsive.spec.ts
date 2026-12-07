@@ -9,6 +9,7 @@
  */
 
 import { test, expect, loginGate, STATUS_DISCONNECTED } from './fixtures';
+import { DRACO_TEST_BASE } from '../../playwright.config';
 
 const VIEWPORTS = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -91,8 +92,8 @@ test.describe('browser console health', () => {
     page.on('response', (resp) => {
       const url = resp.url();
       const isAsset = url.includes('/styles.css') ||
-        (url.includes('/app.js') && url.includes('127.0.0.1:5180')) ||
-        (url.endsWith('.js') && url.includes('127.0.0.1:5180') && !url.includes('/api/'));
+        (url.includes('/app.js') && url.includes(DRACO_TEST_BASE)) ||
+        (url.endsWith('.js') && url.includes(DRACO_TEST_BASE) && !url.includes('/api/'));
       if (isAsset && resp.status() >= 400) {
         failedAssets.push(`${resp.status()} ${url}`);
       }

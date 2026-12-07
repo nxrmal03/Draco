@@ -27,19 +27,35 @@ INDEX_NAMES = {
 }
 FUTURE_SUFFIX = re.compile(r"\d{2}[A-Z]{3}FUT$")
 HISTORY_DAYS = 370
-_TOKEN_FILE = Path.home() / ".draco" / "kite_token"
+def _token_file():
+    """Return Path to the token file; DRACO_TOKEN_DIR overrides ~/.draco."""
+    base = os.environ.get("DRACO_TOKEN_DIR")
+    return Path(base) / "kite_token" if base else Path.home() / ".draco" / "kite_token"
 
 
-def _read_token_file():
-    """Return access_token from ~/.draco/kite_token if present and not expired."""
+def _read_token_file(api_key: str = "") -> str | None:
+    """Return access_token from the token file if present, unexpired, and key-matched."""
     try:
-        data = json.loads(_TOKEN_FILE.read_text())
         from datetime import timezone
-        if datetime.fromisoformat(data["expires_at"]) > datetime.now(timezone.utc):
-            return data["access_token"]
+        p = _token_file()
+        # Validate permissions: owner-readable only (skip on Windows)
+        if hasattr(os, "stat"):
+            st = p.stat()
+            if st.st_mode & 0o077:
+                return None  # group/other bits set — refuse to use
+        data = json.loads(p.read_text())
+        if datetime.fromisoformat(data["expires_at"]) <= datetime.now(timezone.utc):
+            return None
+        # If the file carries an API key fingerprint, verify it matches
+        stored_hash = data.get("api_key_hash", "")
+        if stored_hash and api_key:
+            import hashlib
+            expected = hashlib.sha256(api_key.encode()).hexdigest()[:16]
+            if stored_hash != expected:
+                return None
+        return data["access_token"]
     except Exception:
-        pass
-    return None
+        return None
 
 
 class Kite:
@@ -239,9 +255,9 @@ def main():
         parser.exit(1, "Use a completed market session. Run today's scan after 4 PM IST.\n")
     key, token = os.environ.get("KITE_API_KEY"), os.environ.get("KITE_ACCESS_TOKEN")
     if not token:
-        token = _read_token_file()
+        token = _read_token_file(key or "")
     if not key or not token:
-        parser.exit(1, "Set KITE_API_KEY and KITE_ACCESS_TOKEN, or log in via DRACO to write ~/.draco/kite_token.\n")
+        parser.exit(1, "Set KITE_API_KEY and KITE_ACCESS_TOKEN, or log in via DRACO to write the token file.\n")
     try:
         with psycopg.connect(host=os.environ["SUPABASE_DB_HOST"], user=os.environ["SUPABASE_DB_USER"],
                              password=os.environ["SUPABASE_DB_PASSWORD"], dbname="postgres",

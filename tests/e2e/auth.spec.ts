@@ -7,6 +7,7 @@
  */
 
 import { test, expect, TEST_PASSWORD, loginGate } from './fixtures';
+import { DRACO_TEST_BASE } from '../../playwright.config';
 
 test.describe('password gate', () => {
   test('gate overlay is shown on first visit', async ({ page }) => {
@@ -60,13 +61,13 @@ test.describe('password gate', () => {
 
 test.describe('unauthenticated API access', () => {
   test('/api/status returns 401 without cookie', async ({ request }) => {
-    const res = await request.get('http://127.0.0.1:5180/api/status');
+    const res = await request.get(`${DRACO_TEST_BASE}/api/status`);
     expect(res.status()).toBe(401);
   });
 
   test('/api/history returns 401 without cookie', async ({ request }) => {
     const res = await request.get(
-      'http://127.0.0.1:5180/api/history?interval=day&from=2024-01-01&to=2024-01-10',
+      `${DRACO_TEST_BASE}/api/history?interval=day&from=2024-01-01&to=2024-01-10`,
     );
     expect(res.status()).toBe(401);
   });

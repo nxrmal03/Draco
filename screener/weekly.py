@@ -106,9 +106,10 @@ def main():
     if week != monday(week) or week >= current_week:
         parser.error("--week-start must be the Monday of a completed week.")
     try:
-        token = os.environ.get("KITE_ACCESS_TOKEN") or _read_token_file()
+        api_key = os.environ["KITE_API_KEY"]
+        token = os.environ.get("KITE_ACCESS_TOKEN") or _read_token_file(api_key)
         if not token:
-            parser.exit(1, "Set KITE_ACCESS_TOKEN, or log in via DRACO to write ~/.draco/kite_token.\n")
+            parser.exit(1, "Set KITE_ACCESS_TOKEN, or log in via DRACO to write the token file.\n")
         kite = Kite(os.environ["KITE_API_KEY"], token)
         with psycopg.connect(host=os.environ["SUPABASE_DB_HOST"], user=os.environ["SUPABASE_DB_USER"],
                              password=os.environ["SUPABASE_DB_PASSWORD"], dbname="postgres",

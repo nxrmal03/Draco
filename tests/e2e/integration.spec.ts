@@ -1,12 +1,13 @@
 /**
  * Integration tests: DRACO dashboard + screener together.
  *
- * Verifies that both features are accessible from the same origin (5180),
+ * Verifies that both features are accessible from the same origin (DRACO_TEST_BASE),
  * that authentication is not double-prompted, and that cross-feature navigation
  * works correctly.
  */
 
 import { test, expect, loginGate, STATUS_DISCONNECTED } from './fixtures';
+import { DRACO_TEST_BASE } from '../../playwright.config';
 
 test.describe('same-origin access', () => {
   test('DRACO dashboard and /screener are on the same origin', async ({ page }) => {
@@ -14,11 +15,11 @@ test.describe('same-origin access', () => {
     await loginGate(page);
 
     const dracoOrigin = new URL(page.url()).origin;
-    expect(dracoOrigin).toBe('http://127.0.0.1:5180');
+    expect(dracoOrigin).toBe(DRACO_TEST_BASE);
 
     await page.goto('/screener');
     const screenerOrigin = new URL(page.url()).origin;
-    expect(screenerOrigin).toBe('http://127.0.0.1:5180');
+    expect(screenerOrigin).toBe(DRACO_TEST_BASE);
   });
 
   test('no double auth prompt: authenticated session covers /screener too', async ({ page }) => {
@@ -41,7 +42,7 @@ test.describe('screener offline fallback', () => {
     // so we verify the error response format via the status endpoint instead.
     // (A full offline test would require stopping the upstream — out of scope here.)
     // Verify DRACO itself is healthy:
-    const res = await request.get('http://127.0.0.1:5180/api/status');
+    const res = await request.get(`${DRACO_TEST_BASE}/api/status`);
     // Returns 401 (not authenticated) — DRACO is running and responding
     expect([200, 401]).toContain(res.status());
   });

@@ -92,18 +92,49 @@ function secondsToKiteExpiry(now = Date.now()) {
 }
 
 // ---- shared token file: written after OAuth, read by screener scripts ----
+// DRACO_TOKEN_DIR overrides the default ~/.draco directory (used by tests to
+// isolate from the real credential store; never set in production).
+function tokenDir() {
+  if (process.env.DRACO_TOKEN_DIR) return path.resolve(process.env.DRACO_TOKEN_DIR);
+  return path.join(process.env.HOME || require('node:os').homedir(), '.draco');
+}
+
 async function writeKiteToken(accessToken) {
-  const dir = path.join(process.env.HOME || require('node:os').homedir(), '.draco');
+  if (SERVERLESS) return; // token file is local-only; not applicable on Vercel
+  const dir = tokenDir();
   const file = path.join(dir, 'kite_token');
+  const tmp  = file + '.tmp.' + process.pid;
   try {
-    await fs.promises.mkdir(dir, { recursive: true });
+    // Create directory with owner-only permissions (0o700)
+    await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
+    await fs.promises.chmod(dir, 0o700);
+
+    // Refuse to write if the target path is a symlink (symlink-swap attack)
+    try {
+      const lstat = await fs.promises.lstat(file);
+      if (lstat.isSymbolicLink()) { console.log('[auth] token file write refused: symlink at target'); return; }
+    } catch { /* file does not exist yet — OK */ }
+
     // expires at next 6 AM IST (same window as session store)
     const expiresAt = new Date(Date.now() + secondsToKiteExpiry() * 1000).toISOString();
-    await fs.promises.writeFile(file, JSON.stringify({ access_token: accessToken, expires_at: expiresAt }), { mode: 0o600 });
+    // API key fingerprint lets screener scripts verify the token matches the current key
+    const apiKeyHash = API_KEY ? crypto.createHash('sha256').update(API_KEY).digest('hex').slice(0, 16) : '';
+    const payload = JSON.stringify({ access_token: accessToken, expires_at: expiresAt, api_key_hash: apiKeyHash });
+
+    // Atomic write: write to a temp file then rename so readers never see a partial file
+    await fs.promises.writeFile(tmp, payload, { mode: 0o600 });
+    await fs.promises.chmod(tmp, 0o600);
+    await fs.promises.rename(tmp, file);
     console.log('[auth] token file written');
   } catch (err) {
     console.log(`[auth] token file write failed: ${err.message}`);
+    try { await fs.promises.unlink(tmp); } catch { /* cleanup best-effort */ }
   }
+}
+
+async function deleteKiteToken() {
+  if (SERVERLESS) return;
+  try { await fs.promises.unlink(path.join(tokenDir(), 'kite_token')); } catch { /* absent is fine */ }
 }
 
 // ---- rate limiting: historical 3 req/s, quote 1 req/s (Kite docs) ----
@@ -513,6 +544,7 @@ async function logout(res) {
     await fetch(`${KITE_API}/session/token?${q}`, { method: 'DELETE', headers: { 'X-Kite-Version': '3' } }).catch(() => {});
   }
   await saveSession(null);
+  await deleteKiteToken();
   sendJson(res, 200, { ok: true });
 }
 

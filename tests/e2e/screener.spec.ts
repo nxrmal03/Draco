@@ -6,12 +6,13 @@
  * deterministic fixture rows instead of querying Supabase. This exercises the
  * actual /screener route and its existing UI components end-to-end.
  *
- * Database-failure path is tested via a direct HTTP request to port 3000
- * without the internal secret (which returns 403), confirming the proxy guard
- * works independently of the DB state.
+ * Database-failure path is tested via a direct HTTP request to the Next.js
+ * test port without the internal secret (which returns 403), confirming the
+ * proxy guard works independently of the DB state.
  */
 
 import { test, expect, loginGate } from './fixtures';
+import { DRACO_TEST_BASE, NEXT_TEST_URL } from '../../playwright.config';
 
 // ---------------------------------------------------------------------------
 // Overview (default view)
@@ -237,7 +238,7 @@ test.describe('screener response headers', () => {
   });
 
   test('direct access to Next.js port 3000 without internal secret returns 403', async ({ request }) => {
-    const resp = await request.get('http://127.0.0.1:3000/screener');
+    const resp = await request.get(`${NEXT_TEST_URL}/screener`);
     expect(resp.status()).toBe(403);
   });
 });
@@ -255,7 +256,7 @@ test.describe('screener navigation', () => {
     await page.goto('/screener');
     await expect(page.locator('h1')).toBeVisible({ timeout: 10_000 });
     await page.goBack();
-    await expect(page).toHaveURL('http://127.0.0.1:5180/', { timeout: 5000 });
+    await expect(page).toHaveURL(`${DRACO_TEST_BASE}/`, { timeout: 5000 });
   });
 });
 
