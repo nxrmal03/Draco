@@ -59,7 +59,9 @@ jobs:
           if [[ -n "$SCAN_SESSION" ]]; then args+=(--date "$SCAN_SESSION"); fi
           if [[ -n "$COMPARE_UNIVERSE" ]]; then args+=(--compare-universe "$COMPARE_UNIVERSE"); fi
           python daily.py "${args[@]}" 2>&1 | tee /tmp/scan-output.txt
-          echo "exit_code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+          _exit=${PIPESTATUS[0]}
+          echo "exit_code=${_exit}" >> "$GITHUB_OUTPUT"
+          exit "${_exit}"
       - name: Write step summary
         if: always()
         run: |

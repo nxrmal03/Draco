@@ -20,6 +20,46 @@ from zoneinfo import ZoneInfo
 
 BASE = "https://api.kite.trade"
 IST = ZoneInfo("Asia/Kolkata")
+
+# NSE exchange holidays (market closed). Update annually from NSE circular.
+# Source: https://www.nseindia.com/products-services/equity-market-holidays
+_NSE_HOLIDAYS: frozenset[date] = frozenset({
+    # 2025
+    date(2025, 1, 26),   # Republic Day
+    date(2025, 2, 26),   # Mahashivratri
+    date(2025, 3, 14),   # Holi
+    date(2025, 3, 31),   # Id-ul-Fitr
+    date(2025, 4, 10),   # Shri Mahavir Jayanti
+    date(2025, 4, 14),   # Dr. B.R. Ambedkar Jayanti
+    date(2025, 4, 18),   # Good Friday
+    date(2025, 5, 1),    # Maharashtra Day
+    date(2025, 8, 15),   # Independence Day
+    date(2025, 8, 27),   # Ganesh Chaturthi
+    date(2025, 10, 2),   # Gandhi Jayanti / Dussehra
+    date(2025, 10, 20),  # Diwali – Laxmi Puja (Muhurat trading day; full-day closure)
+    date(2025, 10, 21),  # Diwali – Balipratipada
+    date(2025, 11, 5),   # Prakash Gurpurab (Gurunanak Jayanti)
+    date(2025, 12, 25),  # Christmas
+    # 2026
+    date(2026, 1, 26),   # Republic Day
+    date(2026, 3, 3),    # Mahashivratri
+    date(2026, 3, 20),   # Holi
+    date(2026, 4, 2),    # Shri Ram Navami
+    date(2026, 4, 3),    # Good Friday
+    date(2026, 4, 14),   # Dr. B.R. Ambedkar Jayanti
+    date(2026, 5, 1),    # Maharashtra Day
+    date(2026, 8, 15),   # Independence Day
+    date(2026, 10, 2),   # Gandhi Jayanti
+    date(2026, 11, 9),   # Gurunanak Jayanti
+    date(2026, 12, 25),  # Christmas
+})
+
+
+def is_nse_trading_day(d: date) -> bool:
+    """Return True only if d is a weekday that is not an NSE exchange holiday."""
+    return d.weekday() < 5 and d not in _NSE_HOLIDAYS
+
+
 INDEX_NAMES = {
     "NIFTY": "NIFTY 50",
     "BANKNIFTY": "NIFTY BANK",
@@ -170,8 +210,10 @@ def run(db, client, session, today, comparison_date=None):
     nifty = client.daily(benchmark["NIFTY"], start, session)
     calendar = [day for day, _ in nifty]
     if not calendar or calendar[-1] != session:
-        print(f"{session}: Kite has no completed daily candle for this session.", flush=True)
-        return
+        raise ValueError(
+            f"{session}: Kite returned no completed daily candle for this session. "
+            "NSE may be closed or Kite data is unavailable."
+        )
     if len(calendar) < 201:
         raise ValueError("Kite did not return 201 NIFTY sessions in the requested range")
     expected = set(calendar[-201:])
@@ -252,8 +294,6 @@ def run(db, client, session, today, comparison_date=None):
 
 
 def main():
-    import psycopg
-
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--date", type=date.fromisoformat)
     parser.add_argument("--compare-universe", type=date.fromisoformat)
@@ -263,6 +303,12 @@ def main():
     session = args.date or now.date()
     if session > now.date() or (session == now.date() and (now.hour, now.minute) < (16, 0)):
         parser.exit(1, "Use a completed market session. Run today's scan after 4 PM IST.\n")
+    if not is_nse_trading_day(session):
+        day_name = session.strftime("%A")
+        if session.weekday() >= 5:
+            parser.exit(1, f"{session} ({day_name}) is not a trading day. NSE is closed on weekends.\n")
+        parser.exit(1, f"{session} ({day_name}) is an NSE exchange holiday. Use a trading-day session.\n")
+    import psycopg
     key, token = os.environ.get("KITE_API_KEY"), os.environ.get("KITE_ACCESS_TOKEN")
     if not token:
         token = _read_token_file(key or "")

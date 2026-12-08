@@ -307,5 +307,183 @@ class TestActionlint(unittest.TestCase):
             f"actionlint failed:\n{result.stdout}\n{result.stderr}")
 
 
+# ---------------------------------------------------------------------------
+# 6. D-1 regression — exit-code propagation (fix/scanner-reliability)
+# ---------------------------------------------------------------------------
+class TestExitCodePropagation(unittest.TestCase):
+    """Verify both workflows propagate the Python scanner exit code to the step."""
+
+    def _run_step(self, wf_text: str) -> str:
+        """Return the 'run:' block of the screener/weekly step."""
+        # Extract the run block after 'tee /tmp/scan-output.txt'
+        return wf_text
+
+    def test_daily_workflow_exits_with_scanner_code(self):
+        text = (WORKFLOWS / "nse-screener.yml").read_text()
+        # The step must capture PIPESTATUS[0] into a variable and exit with it
+        self.assertIn("_exit=${PIPESTATUS[0]}", text,
+            "Daily workflow must capture PIPESTATUS[0] before the echo")
+        self.assertIn('exit "${_exit}"', text,
+            "Daily workflow must call exit with the captured scanner exit code")
+
+    def test_weekly_workflow_exits_with_scanner_code(self):
+        text = (WORKFLOWS / "nse-weekly.yml").read_text()
+        self.assertIn("_exit=${PIPESTATUS[0]}", text,
+            "Weekly workflow must capture PIPESTATUS[0] before the echo")
+        self.assertIn('exit "${_exit}"', text,
+            "Weekly workflow must call exit with the captured scanner exit code")
+
+    def test_daily_step_summary_always_runs(self):
+        # Step summary must still run after a scanner failure (if: always())
+        text = (WORKFLOWS / "nse-screener.yml").read_text()
+        summary_section = text[text.index("Write step summary"):]
+        self.assertIn("if: always()", summary_section,
+            "Daily step summary must have 'if: always()' so it runs on failure")
+
+    def test_weekly_step_summary_always_runs(self):
+        text = (WORKFLOWS / "nse-weekly.yml").read_text()
+        summary_section = text[text.index("Write step summary"):]
+        self.assertIn("if: always()", summary_section,
+            "Weekly step summary must have 'if: always()' so it runs on failure")
+
+    def test_daily_exit_code_written_to_github_output(self):
+        text = (WORKFLOWS / "nse-screener.yml").read_text()
+        self.assertIn('echo "exit_code=${_exit}" >> "$GITHUB_OUTPUT"', text,
+            "Daily workflow must write exit_code to GITHUB_OUTPUT for downstream steps")
+
+    def test_weekly_exit_code_written_to_github_output(self):
+        text = (WORKFLOWS / "nse-weekly.yml").read_text()
+        self.assertIn('echo "exit_code=${_exit}" >> "$GITHUB_OUTPUT"', text,
+            "Weekly workflow must write exit_code to GITHUB_OUTPUT for downstream steps")
+
+
+# ---------------------------------------------------------------------------
+# 7. D-2 regression — NSE trading-session validation (fix/scanner-reliability)
+# ---------------------------------------------------------------------------
+class TestNseTradingSessionValidation(unittest.TestCase):
+    """daily.py must reject weekends and NSE exchange holidays before any API call."""
+
+    def _run_daily(self, date_str: str, extra_env: dict | None = None) -> subprocess.CompletedProcess:
+        env = {k: v for k, v in os.environ.items()}
+        env.pop("KITE_ACCESS_TOKEN", None)
+        env.pop("KITE_API_KEY", None)
+        env.pop("DRACO_TOKEN_DIR", None)
+        # Provide a dummy token dir so the token-file fallback doesn't find a real token
+        with tempfile.TemporaryDirectory() as d:
+            env["DRACO_TOKEN_DIR"] = d
+            if extra_env:
+                env.update(extra_env)
+            return subprocess.run(
+                [sys.executable, "daily.py", "--date", date_str],
+                capture_output=True, text=True, cwd=str(SCREENER), env=env,
+            )
+
+    def test_saturday_rejected_nonzero(self):
+        # 2026-12-05 is a Saturday
+        result = self._run_daily("2026-12-05")
+        self.assertNotEqual(result.returncode, 0,
+            "daily.py must exit non-zero for a Saturday session")
+
+    def test_saturday_message_mentions_weekend(self):
+        result = self._run_daily("2026-12-05")
+        combined = result.stdout + result.stderr
+        self.assertTrue(
+            "weekend" in combined.lower() or "not a trading day" in combined.lower(),
+            f"Expected weekend message, got: {combined!r}"
+        )
+
+    def test_sunday_rejected_nonzero(self):
+        # 2026-12-06 is a Sunday
+        result = self._run_daily("2026-12-06")
+        self.assertNotEqual(result.returncode, 0,
+            "daily.py must exit non-zero for a Sunday session")
+
+    def test_known_holiday_rejected_nonzero(self):
+        # 2025-08-15 is Independence Day (NSE holiday, past date, not a weekend)
+        result = self._run_daily("2025-08-15")
+        self.assertNotEqual(result.returncode, 0,
+            "daily.py must exit non-zero for a known NSE holiday")
+
+    def test_known_holiday_message_mentions_holiday(self):
+        result = self._run_daily("2025-08-15")
+        combined = result.stdout + result.stderr
+        self.assertTrue(
+            "holiday" in combined.lower(),
+            f"Expected holiday message, got: {combined!r}"
+        )
+
+    def test_is_nse_trading_day_function_exists(self):
+        # Confirm the validation function is importable
+        import importlib, sys as _sys
+        # Reload to pick up the edited file
+        if "daily" in _sys.modules:
+            del _sys.modules["daily"]
+        import daily  # noqa: PLC0415
+        self.assertTrue(hasattr(daily, "is_nse_trading_day"),
+            "daily.py must export is_nse_trading_day()")
+
+    def test_is_nse_trading_day_rejects_saturday(self):
+        if "daily" in sys.modules:
+            del sys.modules["daily"]
+        import daily
+        from datetime import date as _date
+        self.assertFalse(daily.is_nse_trading_day(_date(2026, 12, 5)),
+            "Saturday should not be a trading day")
+
+    def test_is_nse_trading_day_rejects_sunday(self):
+        if "daily" in sys.modules:
+            del sys.modules["daily"]
+        import daily
+        from datetime import date as _date
+        self.assertFalse(daily.is_nse_trading_day(_date(2026, 12, 6)),
+            "Sunday should not be a trading day")
+
+    def test_is_nse_trading_day_rejects_republic_day(self):
+        if "daily" in sys.modules:
+            del sys.modules["daily"]
+        import daily
+        from datetime import date as _date
+        self.assertFalse(daily.is_nse_trading_day(_date(2026, 1, 26)),
+            "Republic Day (Jan 26) should not be a trading day")
+
+    def test_is_nse_trading_day_accepts_valid_weekday(self):
+        if "daily" in sys.modules:
+            del sys.modules["daily"]
+        import daily
+        from datetime import date as _date
+        # 2026-12-08 (Tuesday) is not a holiday
+        self.assertTrue(daily.is_nse_trading_day(_date(2026, 12, 8)),
+            "A regular Tuesday should be a trading day")
+
+    def test_candle_mismatch_raises_value_error(self):
+        """run() must raise ValueError when Kite returns no candle for session date."""
+        if "daily" in sys.modules:
+            del sys.modules["daily"]
+        import daily
+        from datetime import date as _date
+        from decimal import Decimal
+        from unittest.mock import MagicMock
+
+        session = _date(2026, 12, 8)
+        today = session
+
+        # Kite stub returns candles only for Dec 7 (not Dec 8)
+        mock_client = MagicMock()
+        mock_client.instruments.return_value = iter([])
+        mock_client.daily.return_value = [
+            (_date(2026, 12, 7), (Decimal("100"), Decimal("90"), Decimal("95"))),
+        ]
+
+        mock_db = MagicMock()
+        # Provide a fresh-universe path: snapshot returns a row
+        mock_db.execute.return_value.fetchone.return_value = (218,)
+        mock_db.execute.return_value.fetchall.return_value = [
+            ("STOCK", "NIFTY", 1)
+        ]
+
+        with self.assertRaises(ValueError, msg="run() must raise ValueError when calendar[-1] != session"):
+            daily.run(mock_db, mock_client, session, today)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -182,20 +182,17 @@ class TestDailyRunDatabaseWrites(unittest.TestCase):
                       if "DELETE" in s and "candles" in s]
         self.assertGreater(len(prune_sqls), 0)
 
-    def test_no_completed_candle_returns_early_without_writes(self):
-        """If NIFTY has no candle on session, run() returns without DB writes."""
-        # bars ending one day before session
+    def test_no_completed_candle_raises_value_error(self):
+        """If NIFTY has no candle on session, run() raises ValueError instead of silently succeeding."""
+        # bars ending one day before session — calendar[-1] != session
         bars = _nifty_bars(self.SESSION - timedelta(days=1))
         db, executed_sql = _make_db()
         client = MagicMock()
         client.daily = MagicMock(return_value=bars)
 
-        import io
-        with patch("sys.stdout", new_callable=io.StringIO):
+        with self.assertRaises(ValueError) as ctx:
             daily_run(db, client, self.SESSION, self.TODAY)
-
-        insert_sqls = [s for s in executed_sql if "INSERT" in s]
-        self.assertEqual(insert_sqls, [])
+        self.assertIn("no completed daily candle", str(ctx.exception).lower())
 
     def test_insufficient_nifty_sessions_raises(self):
         """Fewer than 201 NIFTY sessions raises ValueError."""
