@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { createStore } = require('./lib/store');
+const { createScreenerProxy } = require('./lib/screener-proxy');
 
 const SERVERLESS = Boolean(process.env.VERCEL);
 if (!SERVERLESS) loadDotEnv(path.join(__dirname, '.env'));
@@ -17,10 +18,16 @@ const API_SECRET = process.env.KITE_API_SECRET || '';
 const APP_PASSWORD = process.env.APP_PASSWORD || '';
 const PORT = Number(process.env.PORT || 5180);
 const HOST = process.env.HOST || '127.0.0.1';
+const SCREENER_UPSTREAM = process.env.SCREENER_UPSTREAM || '';
+const DRACO_INTERNAL_SECRET = process.env.DRACO_INTERNAL_SECRET || '';
 const KITE_API = 'https://api.kite.trade';
 const KITE_LOGIN = 'https://kite.zerodha.com/connect/login';
 
 const store = createStore();
+
+// Screener proxy — initialised after gateOk is defined (see bottom of section).
+let proxyScreener;
+
 const K = {
   session: 'draco:session', universe: 'draco:universe', wip: 'draco:universe:wip', lock: 'draco:universe:lock',
   oauth: s => 'draco:oauth:' + s, fail: ip => 'draco:gate:fail:' + crypto.createHash('sha256').update(ip).digest('hex').slice(0, 16),
@@ -82,6 +89,52 @@ function secondsToKiteExpiry(now = Date.now()) {
   let next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 6);
   if (next <= ist) next += 86400000;
   return Math.max(60, Math.round((next - ist) / 1000));
+}
+
+// ---- shared token file: written after OAuth, read by screener scripts ----
+// DRACO_TOKEN_DIR overrides the default ~/.draco directory (used by tests to
+// isolate from the real credential store; never set in production).
+function tokenDir() {
+  if (process.env.DRACO_TOKEN_DIR) return path.resolve(process.env.DRACO_TOKEN_DIR);
+  return path.join(process.env.HOME || require('node:os').homedir(), '.draco');
+}
+
+async function writeKiteToken(accessToken) {
+  if (SERVERLESS) return; // token file is local-only; not applicable on Vercel
+  const dir = tokenDir();
+  const file = path.join(dir, 'kite_token');
+  const tmp  = file + '.tmp.' + process.pid;
+  try {
+    // Create directory with owner-only permissions (0o700)
+    await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
+    await fs.promises.chmod(dir, 0o700);
+
+    // Refuse to write if the target path is a symlink (symlink-swap attack)
+    try {
+      const lstat = await fs.promises.lstat(file);
+      if (lstat.isSymbolicLink()) { console.log('[auth] token file write refused: symlink at target'); return; }
+    } catch { /* file does not exist yet — OK */ }
+
+    // expires at next 6 AM IST (same window as session store)
+    const expiresAt = new Date(Date.now() + secondsToKiteExpiry() * 1000).toISOString();
+    // API key fingerprint lets screener scripts verify the token matches the current key
+    const apiKeyHash = API_KEY ? crypto.createHash('sha256').update(API_KEY).digest('hex').slice(0, 16) : '';
+    const payload = JSON.stringify({ access_token: accessToken, expires_at: expiresAt, api_key_hash: apiKeyHash });
+
+    // Atomic write: write to a temp file then rename so readers never see a partial file
+    await fs.promises.writeFile(tmp, payload, { mode: 0o600 });
+    await fs.promises.chmod(tmp, 0o600);
+    await fs.promises.rename(tmp, file);
+    console.log('[auth] token file written');
+  } catch (err) {
+    console.log(`[auth] token file write failed: ${err.message}`);
+    try { await fs.promises.unlink(tmp); } catch { /* cleanup best-effort */ }
+  }
+}
+
+async function deleteKiteToken() {
+  if (SERVERLESS) return;
+  try { await fs.promises.unlink(path.join(tokenDir(), 'kite_token')); } catch { /* absent is fine */ }
 }
 
 // ---- rate limiting: historical 3 req/s, quote 1 req/s (Kite docs) ----
@@ -345,6 +398,10 @@ async function handler(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const p = url.pathname;
   try {
+    // Route /screener and /screener/* to the Next.js upstream via the reverse proxy.
+    if (p === '/screener' || p.startsWith('/screener/')) {
+      return await proxyScreener(req, res, url);
+    }
     const dynamic = p.startsWith('/api/') || p.startsWith('/auth/') || p.startsWith('/gate/');
     if (dynamic) {
       if (CONFIG_ERROR) throw new ApiError(503, 'NOT_CONFIGURED', CONFIG_ERROR);
@@ -403,6 +460,14 @@ function gateOk(req) {
   const want = Buffer.from(gateSig(exp)), got = Buffer.from(c);
   return want.length === got.length && crypto.timingSafeEqual(want, got);
 }
+// Initialise the screener reverse proxy after gateOk is defined.
+proxyScreener = createScreenerProxy({
+  getUpstream: () => SCREENER_UPSTREAM,
+  getSecret: () => DRACO_INTERNAL_SECRET,
+  gateOk,
+  timeoutMs: 30000,
+});
+
 const secureReq = req => SERVERLESS || req.headers['x-forwarded-proto'] === 'https';
 const clientIp = req => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || 'unknown';
 async function gateLogin(req, res) {
@@ -467,6 +532,7 @@ async function callback(url, res) {
     return redirectHome(res, 'session_failed');
   }
   console.log('[auth] connected');
+  await writeKiteToken(json.data.access_token);
   await saveSession({ accessToken: json.data.access_token, userId: json.data.user_id, loginTime: json.data.login_time });
   if (!SERVERLESS) ensureUniverse();
   redirectHome(res, 'connected');
@@ -478,6 +544,7 @@ async function logout(res) {
     await fetch(`${KITE_API}/session/token?${q}`, { method: 'DELETE', headers: { 'X-Kite-Version': '3' } }).catch(() => {});
   }
   await saveSession(null);
+  await deleteKiteToken();
   sendJson(res, 200, { ok: true });
 }
 

@@ -166,6 +166,13 @@ table#wtable { width: 100%; border-collapse: collapse; }
 #wtable thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
 .pos-tools[hidden] { display: none; }
 
+/* app nav (topbar module links) */
+.app-nav { display: flex; gap: 2px; align-items: center; }
+.app-nav-link { color: var(--muted); text-decoration: none; padding: 5px 10px; border-radius: 5px; font-size: 13px; font-weight: 500; }
+.app-nav-link:hover { color: var(--text); }
+.app-nav-link.active, .app-nav-link[aria-current] { color: var(--accent); background: rgba(61,139,253,.12); }
+@media (max-width: 640px) { .app-nav { display: none; } }
+
 /* password gate (deployed site) */
 .gate { position: fixed; inset: 0; z-index: 1000; background: var(--bg); display: flex; align-items: center; justify-content: center; }
 .gate[hidden] { display: none; }

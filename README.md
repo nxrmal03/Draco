@@ -2,6 +2,48 @@
 
 A dark, charting‑platform‑style dashboard for weighted stock and commodity baskets (F&O liquidity basket, Futuristic theme basket, MCX commodity basket), built on **Zerodha Kite Connect** data. Zero npm dependencies (Node ≥ 18). The chart library (lightweight‑charts 4.1.3) loads from unpkg.
 
+## Local setup (full stack)
+
+DRACO runs as two services behind one URL and one password.
+
+| Service | Port | Command |
+|---|---|---|
+| DRACO (Node server) | 5180 | `source .env && PORT=5180 node server.js` |
+| Screener (Next.js dashboard) | 3000 | `cd dashboard && npm run dev` |
+
+**Environment files:**
+
+`Draco/.env`:
+```
+SCREENER_UPSTREAM=http://127.0.0.1:3000
+DRACO_INTERNAL_SECRET=<random-secret>
+APP_PASSWORD=<your-local-password>
+KITE_API_KEY=<from-developers.kite.trade>
+KITE_API_SECRET=<from-developers.kite.trade>
+```
+
+`Draco/dashboard/.env.local`:
+```
+DRACO_INTERNAL_SECRET=<same-secret-as-above>
+DASHBOARD_DATABASE_URL=postgresql://postgres.<ref>:<password>@<host>:5432/postgres
+```
+
+The `DASHBOARD_DATABASE_URL` is a Supabase PostgreSQL connection string — get it from **Supabase Dashboard → Settings → Database → URI**.
+
+Once both servers are running, open <http://127.0.0.1:5180>, enter your `APP_PASSWORD`, and both modules are accessible under one authenticated session:
+- Trading dashboard: `http://127.0.0.1:5180`
+- Daily screener: `http://127.0.0.1:5180/screener?view=Daily`
+- Weekly screener: `http://127.0.0.1:5180/screener?view=Weekly`
+
+**Run automated tests:**
+```bash
+node --test test/          # 131 Node.js tests (includes 7 token-security tests)
+python3 -m pytest test/screener/ -q   # 80 Python tests (includes 14 token-loading tests)
+npx playwright test        # 77 E2E tests (starts both servers automatically)
+```
+
+The Playwright suite uses fixture data (no live credentials required). It starts DRACO on port **5181** and Next.js on port **3001** — the normal dev ports (5180 / 3000) are never touched. Set `DRACO_TEST_FIXTURE=1` only via Playwright's webServer config — never in production.
+
 ## Configure credentials
 
 1. Create an app at <https://developers.kite.trade/apps>. Set its **Redirect URL** to `http://127.0.0.1:5180/auth/callback`.
@@ -16,7 +58,8 @@ npm start
 ### Security model
 - The API key, API secret and access token stay on the server. The browser only gets chart data.
 - Login uses Kite's official flow: `kite.zerodha.com/connect/login` → `request_token` → `POST /session/token` with a SHA‑256 checksum. A random `state` (passed through `redirect_params`) guards the callback against CSRF.
-- Locally the access token lives only in memory: it's never written to disk or logged. Restarting the server or pressing Disconnect (`DELETE /session/token`) ends the session. Kite tokens also expire every day around 06:00 IST.
+- After a successful OAuth login, the access token is written to `~/.draco/kite_token` (directory 0o700, file 0o600, atomic rename, symlink-safe). The Python screeners can read this file so a single login session is shared — no separate token for cron jobs. The `DRACO_TOKEN_DIR` env var overrides the directory (used by the test suite to write to an isolated temp dir; never set in production).
+- Restarting the server or pressing Disconnect clears both the in-memory session and the token file. Kite tokens expire every day around 06:00 IST.
 - The server binds to `127.0.0.1` by default. Anywhere else it must sit behind HTTPS and the password gate (below), because whoever can reach it can use your Kite session.
 - **Password gate**: when `APP_PASSWORD` is set, every `/api`, `/auth` and `/gate` request needs a signed, HttpOnly, SameSite=Lax cookie (30 days) that `POST /gate/login` sets after a constant‑time password check. 10 wrong passwords from one IP lock that IP out for 15 minutes. Changing `APP_PASSWORD` signs every browser out. **Lock** in the top bar clears the cookie. The page shell (HTML/JS/CSS) is public; it holds no data or secrets.
 
