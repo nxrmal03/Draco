@@ -19,17 +19,33 @@ psql "$SUPABASE_DB_URL" -c "SELECT count(*) FROM kite_weekly.scan_runs;"
 
 ## Step 2 — Configure GitHub Secrets and Variables
 
+Exact names are taken directly from the workflow YAML files.
+
+**Secrets** (encrypted, set via stdin — never via argv):
 ```bash
-# Push Kite token (never via argv)
+# Kite access token (use sync script — it validates expiry and fingerprint)
 ./scripts/sync-kite-secret.sh
 
-# Set remaining secrets (run once; values from .env / dashboard/.env.local)
-gh secret set KITE_API_KEY       --repo nxrmal03/Draco
-gh secret set SUPABASE_DB_PASSWORD --repo nxrmal03/Draco
+# Kite API key (from developers.kite.trade → your app → API key)
+printf '%s' "$KITE_API_KEY" | gh secret set KITE_API_KEY --repo nxrmal03/Draco
 
-# Set non-secret variables
-gh variable set SUPABASE_DB_HOST --repo nxrmal03/Draco --body "<host>"
-gh variable set SUPABASE_DB_USER --repo nxrmal03/Draco --body "<user>"
+# Supabase DB password (from Supabase → Project Settings → Database)
+printf '%s' "$SUPABASE_DB_PASSWORD" | gh secret set SUPABASE_DB_PASSWORD --repo nxrmal03/Draco
+```
+
+**Variables** (non-secret config, stored as plaintext):
+```bash
+# Supabase DB host — pooler address, e.g. aws-1-ap-northeast-1.pooler.supabase.com
+gh variable set SUPABASE_DB_HOST --repo nxrmal03/Draco --body "<pooler-host>"
+
+# Supabase DB user — typically postgres.<project-ref>
+gh variable set SUPABASE_DB_USER --repo nxrmal03/Draco --body "<db-user>"
+```
+
+Verify after setting:
+```bash
+gh secret list --repo nxrmal03/Draco     # shows names only, never values
+gh variable list --repo nxrmal03/Draco   # shows names and values
 ```
 
 ## Step 3 — Merge Draco branch to main
@@ -41,6 +57,12 @@ git merge feature/screener-integration --no-ff -m "Phase 6: GitHub Actions migra
 ```
 
 ## Step 4 — Manual validation run (workflow_dispatch)
+
+> **GitHub requirement:** `workflow_dispatch` can only be triggered for a workflow file
+> that exists on the repository's **default branch** (main). The integration branch must
+> be merged to main (Step 3) before this step. Triggering against the branch directly
+> will silently succeed but the workflow won't appear in the Actions tab unless the file
+> is already on main.
 
 Trigger a manual run before enabling the schedule:
 
@@ -71,7 +93,11 @@ gh workflow run nse-weekly.yml \
 
 Expected: `kite_weekly.scan_runs` row count increases by 1.
 
-## Step 6 — Historical comparison (optional)
+## Step 6 — Historical comparison (read-only validation)
+
+> This step is **read-only**: it queries the Supabase universe snapshot for a past date
+> but does NOT write a new `scan_runs` row (the screener exits early if the session is
+> already marked complete). Use it to verify scanner logic without polluting the run log.
 
 ```bash
 gh workflow run nse-screener.yml \
@@ -80,7 +106,8 @@ gh workflow run nse-screener.yml \
   --field compare_universe="2026-12-03"
 ```
 
-Verify the comparison output appears in the step summary without errors.
+Steps 4 and 5 above **do write** to Supabase (`scan_runs` insert + `universe_snapshot`
+upsert). Only trigger them when you are ready to treat the result as a production record.
 
 ## Step 7 — Enable schedules
 
