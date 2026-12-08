@@ -2,7 +2,7 @@
 
 ## Prerequisites (verify before cutover)
 
-- [ ] All local tests green: 131 Node, 138 Python, 77 Playwright
+- [ ] All local tests green: 131 Node, 140 Python, 77 Playwright
 - [ ] Next.js dashboard production build succeeds (`cd dashboard && npm run build`)
 - [ ] actionlint passes on both workflow files
 - [ ] `gh auth status` shows active session for `nxrmal03`
