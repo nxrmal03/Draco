@@ -58,8 +58,10 @@ jobs:
           if [[ "$EVENT_NAME" == "schedule" ]]; then args+=(--skip-complete); fi
           if [[ -n "$SCAN_SESSION" ]]; then args+=(--date "$SCAN_SESSION"); fi
           if [[ -n "$COMPARE_UNIVERSE" ]]; then args+=(--compare-universe "$COMPARE_UNIVERSE"); fi
+          set +e
           python daily.py "${args[@]}" 2>&1 | tee /tmp/scan-output.txt
           _exit=${PIPESTATUS[0]}
+          set -e
           echo "exit_code=${_exit}" >> "$GITHUB_OUTPUT"
           exit "${_exit}"
       - name: Write step summary

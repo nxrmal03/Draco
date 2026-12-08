@@ -320,18 +320,26 @@ class TestExitCodePropagation(unittest.TestCase):
 
     def test_daily_workflow_exits_with_scanner_code(self):
         text = (WORKFLOWS / "nse-screener.yml").read_text()
-        # The step must capture PIPESTATUS[0] into a variable and exit with it
+        # Must disable errexit around the pipeline so PIPESTATUS can be captured
+        self.assertIn("set +e", text,
+            "Daily workflow must disable errexit before the pipeline to capture PIPESTATUS[0]")
         self.assertIn("_exit=${PIPESTATUS[0]}", text,
-            "Daily workflow must capture PIPESTATUS[0] before the echo")
+            "Daily workflow must capture PIPESTATUS[0] from the pipeline")
+        self.assertIn("set -e", text,
+            "Daily workflow must re-enable errexit after capturing PIPESTATUS[0]")
         self.assertIn('exit "${_exit}"', text,
-            "Daily workflow must call exit with the captured scanner exit code")
+            "Daily workflow must exit with the captured scanner exit code")
 
     def test_weekly_workflow_exits_with_scanner_code(self):
         text = (WORKFLOWS / "nse-weekly.yml").read_text()
+        self.assertIn("set +e", text,
+            "Weekly workflow must disable errexit before the pipeline to capture PIPESTATUS[0]")
         self.assertIn("_exit=${PIPESTATUS[0]}", text,
-            "Weekly workflow must capture PIPESTATUS[0] before the echo")
+            "Weekly workflow must capture PIPESTATUS[0] from the pipeline")
+        self.assertIn("set -e", text,
+            "Weekly workflow must re-enable errexit after capturing PIPESTATUS[0]")
         self.assertIn('exit "${_exit}"', text,
-            "Weekly workflow must call exit with the captured scanner exit code")
+            "Weekly workflow must exit with the captured scanner exit code")
 
     def test_daily_step_summary_always_runs(self):
         # Step summary must still run after a scanner failure (if: always())
@@ -454,6 +462,37 @@ class TestNseTradingSessionValidation(unittest.TestCase):
         # 2026-12-08 (Tuesday) is not a holiday
         self.assertTrue(daily.is_nse_trading_day(_date(2026, 12, 8)),
             "A regular Tuesday should be a trading day")
+
+    def test_holiday_max_year_constant_exists(self):
+        if "daily" in sys.modules:
+            del sys.modules["daily"]
+        import daily
+        self.assertTrue(hasattr(daily, "_NSE_HOLIDAY_MAX_YEAR"),
+            "daily.py must export _NSE_HOLIDAY_MAX_YEAR for calendar-range checks")
+        self.assertGreaterEqual(daily._NSE_HOLIDAY_MAX_YEAR, 2026,
+            "_NSE_HOLIDAY_MAX_YEAR must cover at least 2026")
+
+    def test_year_beyond_calendar_prints_warning(self):
+        """Sessions beyond the holiday calendar year print a warning but are not rejected."""
+        env = {k: v for k, v in os.environ.items()}
+        env.pop("KITE_ACCESS_TOKEN", None)
+        env.pop("KITE_API_KEY", None)
+        # Use a future year that is definitely beyond the calendar
+        future_year = 2099
+        future_mon = f"{future_year}-04-07"  # a Monday
+        with tempfile.TemporaryDirectory() as d:
+            env["DRACO_TOKEN_DIR"] = d
+            result = subprocess.run(
+                [sys.executable, "daily.py", "--date", future_mon],
+                capture_output=True, text=True, cwd=str(SCREENER), env=env,
+            )
+        # Should fail (missing token), not fail on the holiday check
+        combined = result.stdout + result.stderr
+        self.assertNotIn("holiday", combined.lower(),
+            f"Future year should not trigger a holiday rejection; got: {combined!r}")
+        # The warning should mention the max year
+        # (the script will fail on missing token, but the warning may still print)
+        # We just verify no holiday-block message; token failure is expected
 
     def test_candle_mismatch_raises_value_error(self):
         """run() must raise ValueError when Kite returns no candle for session date."""

@@ -3,7 +3,7 @@
 ## Stack
 - Node server: **zero production npm dependencies** (Node ≥ 18 built-ins only)
 - Run Node tests: `node --test test/` (baseline: 131 tests, 0 failures)
-- Run Python tests: `python3 -m pytest test/screener/` (baseline: 80 tests, 0 failures)
+- Run Python tests: `python3 -m pytest test/screener/` (baseline: 138 tests, 0 failures)
 - Run E2E tests: `npx playwright test` (baseline: 77 tests, ports 5181/3001; dev ports 5180/3000 unaffected)
 - Run everything locally: `./dev.sh`
 - Working directory (primary): `/Users/nirmal/DracoWorkspace/Draco`

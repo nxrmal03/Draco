@@ -55,8 +55,15 @@ _NSE_HOLIDAYS: frozenset[date] = frozenset({
 })
 
 
+_NSE_HOLIDAY_MAX_YEAR: int = max(d.year for d in _NSE_HOLIDAYS)
+
+
 def is_nse_trading_day(d: date) -> bool:
-    """Return True only if d is a weekday that is not an NSE exchange holiday."""
+    """Return True only if d is a weekday that is not a known NSE exchange holiday.
+
+    Returns True for years beyond _NSE_HOLIDAY_MAX_YEAR — the caller is responsible
+    for handling this case (see the year-range check in main()).
+    """
     return d.weekday() < 5 and d not in _NSE_HOLIDAYS
 
 
@@ -303,7 +310,10 @@ def main():
     session = args.date or now.date()
     if session > now.date() or (session == now.date() and (now.hour, now.minute) < (16, 0)):
         parser.exit(1, "Use a completed market session. Run today's scan after 4 PM IST.\n")
-    if not is_nse_trading_day(session):
+    if session.year > _NSE_HOLIDAY_MAX_YEAR:
+        print(f"Warning: NSE holiday calendar covers up to {_NSE_HOLIDAY_MAX_YEAR}. "
+              f"Holiday validation is skipped for {session.year}.", flush=True)
+    elif not is_nse_trading_day(session):
         day_name = session.strftime("%A")
         if session.weekday() >= 5:
             parser.exit(1, f"{session} ({day_name}) is not a trading day. NSE is closed on weekends.\n")

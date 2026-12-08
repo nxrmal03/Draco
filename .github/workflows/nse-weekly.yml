@@ -54,8 +54,10 @@ jobs:
           args=()
           if [[ -n "$WEEK_START" ]]; then args+=(--week-start "$WEEK_START"); fi
           if [[ -n "$COMPARE_UNIVERSE" ]]; then args+=(--compare-universe "$COMPARE_UNIVERSE"); fi
+          set +e
           python weekly.py "${args[@]}" 2>&1 | tee /tmp/scan-output.txt
           _exit=${PIPESTATUS[0]}
+          set -e
           echo "exit_code=${_exit}" >> "$GITHUB_OUTPUT"
           exit "${_exit}"
       - name: Write step summary

@@ -94,7 +94,6 @@ def scan(db, kite, week_start, comparison):
 
 def main():
     from pathlib import Path
-    import psycopg
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--week-start", type=date.fromisoformat)
@@ -105,6 +104,7 @@ def main():
     week = args.week_start or current_week - timedelta(weeks=1)
     if week != monday(week) or week >= current_week:
         parser.error("--week-start must be the Monday of a completed week.")
+    import psycopg
     try:
         api_key = os.environ["KITE_API_KEY"]
         token = os.environ.get("KITE_ACCESS_TOKEN") or _read_token_file(api_key)
